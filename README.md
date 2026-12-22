@@ -1,176 +1,65 @@
-# 🧹 OpenEBS ZFS Cleanup Controller
+<div align="center">
 
-[![Go Version](https://img.shields.io/badge/Go-1.21+-00ADD8?style=flat&logo=go)](https://golang.org/)
-[![Docker](https://img.shields.io/badge/Docker-Ready-2496ED?style=flat&logo=docker)](https://docker.com/)
-[![Kubernetes](https://img.shields.io/badge/Kubernetes-Compatible-326CE5?style=flat&logo=kubernetes)](https://kubernetes.io/)
-[![GitHub License](https://img.shields.io/github/license/blackdark93/openebs-zfs-cleanup-controller)](https://github.com/blackdark/openebs-zfs-cleanup-controller/blob/main/LICENSE)
-[![GitHub Release](https://img.shields.io/github/v/release/blackdark/openebs-zfs-cleanup-controller?logo=github)](https://github.com/blackdark/openebs-zfs-cleanup-controller/releases/)
-[![Docker](https://img.shields.io/docker/v/blackdark93/openebs-zfs-cleanup-controller?sort=semver&label=DockerHub)](https://hub.docker.com/r/blackdark93/openebs-zfs-cleanup-controller)
-[![Docker Pulls](https://img.shields.io/docker/pulls/blackdark93/openebs-zfs-cleanup-controller?label=DockerHub-Pulls)](https://hub.docker.com/r/blackdark93/openebs-zfs-cleanup-controller)
+# OpenEBS ZFS Cleanup Controller
 
-An automated cleanup controller for orphaned ZFSVolume Custom Resource Definitions (CRDs) in Kubernetes clusters using OpenEBS with ZFS storage.
+**A Kubernetes controller that removes orphaned ZFSVolume resources left behind by OpenEBS ZFS.**<br>
+It finds ZFSVolumes with no PersistentVolume or claim and deletes them, on a loop or on a schedule.
 
-## 📋 Overview
+[![CI](https://github.com/BlackDark/openebs-zfs-cleanup-controller/actions/workflows/ci.yml/badge.svg)](https://github.com/BlackDark/openebs-zfs-cleanup-controller/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/BlackDark/openebs-zfs-cleanup-controller)](https://github.com/BlackDark/openebs-zfs-cleanup-controller/releases/latest)
+[![License](https://img.shields.io/github/license/BlackDark/openebs-zfs-cleanup-controller)](LICENSE)
+[![Docker Pulls](https://img.shields.io/docker/pulls/blackdark93/openebs-zfs-cleanup-controller)](https://hub.docker.com/r/blackdark93/openebs-zfs-cleanup-controller)
 
-This controller identifies ZFSVolumes that are no longer associated with any PersistentVolume (PV) or PersistentVolumeClaim (PVC) and safely removes them to prevent resource accumulation and maintain cluster hygiene.
+[Configuration](docs/configuration.md) · [Helm chart](charts/openebs-zfs-cleanup-controller) · [Contributing](CONTRIBUTING.md)
 
-## Docker
+</div>
 
-```yml
-ghcr.io/blackdark/openebs-zfs-cleanup-controller:latest
-docker.io/blackdark93/openebs-zfs-cleanup-controller:latest
-```
+## Why
 
-## ✨ Features
+ZFSVolume resources can outlive their PersistentVolumes and pile up in the cluster.
 
-- 🔍 **Automated detection** of orphaned ZFSVolume CRDs
-- 🛡️ **Safe deletion** with comprehensive validation
-- 🔄 **Unified binary** supporting both CronJob and long-running deployment modes
-- 🎛️ **Mode selection** via `--mode` flag (`controller`=default or `cronjob`)
-- 📊 **Comprehensive logging** and Prometheus metrics
-- 🧪 **Configurable dry-run mode** for safe testing
-- 🔐 **Minimal RBAC permissions** following security best practices
+- **No manual cleanup**: orphans are found and removed for you.
+- **Dry run first**: see what would be deleted before anything is.
+- **Two modes**: a long-running controller, or a CronJob that exits when done.
+- **Observable**: Prometheus metrics and health probes in controller mode.
 
-## 🔄 Unified Binary Architecture
+## Install
 
-This project uses a single binary that can operate in two modes:
-
-- 🚀 **Controller Mode** (`--mode=controller`): Long-running service that continuously monitors and cleans up orphaned ZFSVolumes
-- ⏰ **CronJob Mode** (`--mode=cronjob`): One-time execution that performs cleanup and exits
-
-### 🎯 Mode Selection
+Needs a cluster with the OpenEBS ZFS CSI driver.
 
 ```bash
-# Controller mode (default)
-./bin/manager
-./bin/manager --mode=controller
-
-# CronJob mode
-./bin/manager --mode=cronjob --timeout=5m
+git clone https://github.com/BlackDark/openebs-zfs-cleanup-controller && cd openebs-zfs-cleanup-controller
+helm install zfs-cleanup ./charts/openebs-zfs-cleanup-controller --namespace openebs --create-namespace
 ```
 
-The same binary and Docker image can be used for both deployment types, simplifying the build and deployment process.
+> [!NOTE]
+> The chart starts in dry-run mode. Check the logs, then enable deletion and restart the controller:
+>
+> ```bash
+> helm upgrade zfs-cleanup ./charts/openebs-zfs-cleanup-controller -n openebs --set config.dryRun=false
+> kubectl rollout restart -n openebs deployment/zfs-cleanup-openebs-zfs-cleanup-controller
+> ```
 
-## 🚀 Quick Start
+Plain manifests are in [deploy/](deploy). Images: `ghcr.io/blackdark/openebs-zfs-cleanup-controller` and `blackdark93/openebs-zfs-cleanup-controller`.
 
-### 📋 Prerequisites
+## Features
 
-- ☸️ Kubernetes cluster with OpenEBS ZFS CSI driver installed
-- 🐹 Go 1.21+ for development
-- 🐳 Docker for containerized deployment
+### Cleanup
 
-### 🔨 Building
+- **Orphan detection**: no PersistentVolume, or a PersistentVolume without a claim unless its reclaim policy is `Retain`.
+- **Safety checks**: volumes younger than 5 minutes or annotated `zfs.openebs.io/preserve: "true"` are kept.
+- **Filters** by namespace and label selectors.
+- **Limits** on API rate, concurrency, retries and timeouts.
 
-```bash
-# Build the unified binary (works for both controller and cronjob modes)
-make build
+All settings and troubleshooting: [docs/configuration.md](docs/configuration.md).
 
-# Build Docker image
-make docker-build
-```
+## More
 
-### ▶️ Running
+- [Contributing](CONTRIBUTING.md): build, run and test. Issues and PRs are welcome.
 
-```bash
-# Run as controller (long-running service) - default mode
-make run
+---
 
-# Run as one-time job
-make run-cronjob
-
-# Or run directly with mode flags
-./bin/manager --mode=controller
-./bin/manager --mode=cronjob --timeout=10m
-```
-
-## ⚙️ Configuration
-
-The controller is configured via environment variables:
-
-| Variable                    | Default | Description                                             |
-| --------------------------- | ------- | ------------------------------------------------------- |
-| `DRY_RUN`                   | `false` | 🧪 Enable dry-run mode (log only, no deletions)          |
-| `RECONCILE_INTERVAL`        | `1h`    | ⏱️ Reconciliation interval for controller mode           |
-| `MAX_CONCURRENT_RECONCILES` | `1`     | 🔄 Maximum concurrent reconciliation operations          |
-| `NAMESPACE_FILTER`          | `""`    | 🏷️ Filter to specific namespace (empty = all namespaces) |
-| `LOG_LEVEL`                 | `info`  | 📝 Log level (debug, info, warn, error)                  |
-
-### 📄 Example Environment File
-
-Create a `.env` file with the following content:
-
-```
-DRY_RUN=true
-RECONCILE_INTERVAL=30m
-MAX_CONCURRENT_RECONCILES=2
-NAMESPACE_FILTER="default"
-LOG_LEVEL=debug
-```
-
-## 🚀 Deployment 
-
-You can deploy via helm charts provided under `charts` or with the deployment yamls provided in `deploy`.
-
-## ✅ Configuration Validation & Error Messages
-
-On startup, the controller validates all configuration fields. If a value is invalid, a clear error message is printed and the process exits. Example:
-
-```
-invalid configuration for RECONCILE_INTERVAL=0s: must be greater than 0
-```
-
-Refer to the [⚙️ Configuration section](#configuration) for valid ranges and options.
-
-## 🔧 Troubleshooting & Common Issues
-
-- **❌ Controller fails to start:**
-	- 📋 Check logs for configuration validation errors.
-	- ✅ Ensure all required environment variables are set and valid.
-- **🔍 No orphaned volumes detected:**
-	- 🔍 Verify that ZFSVolume, PV, and PVC resources exist and are not associated.
-	- 🏷️ Check label and namespace filters.
-- **🔐 Permission errors:**
-	- 🔐 Ensure RBAC roles and ServiceAccount are correctly configured.
-	- 📄 See `deploy/rbac.yaml` for minimal required permissions.
-- **⚡ API rate limiting:**
-	- ⚙️ Adjust `API_RATE_LIMIT` and `API_BURST` settings if you see throttling errors.
-- **📊 Metrics not exposed:**
-	- 🔌 Confirm `METRICS_PORT` is set and port is open in your deployment.
-
-
-## 🚀 Deployment
-
-See the `config/` directory for Kubernetes deployment manifests.
-
-## 🛠️ Development
-
-```bash
-# Run tests
-make test
-
-# Format code
-make fmt
-
-# Run linter
-make vet
-```
-
-### 🧪 Local testing
-
-```bash
-# build the binaries
-make build
-
-# Load envs
-echo "DRY_RUN=true" > .env                                     
-echo "RECONCILE_INTERVAL=30s" >> .env
-echo "LOG_LEVEL=debug" >> .env
-
-export $(cat .env | xargs)
-
-./bin/manager --mode=cronjob
-```
-
-## 📄 License
-
-This project is licensed under the Apache License 2.0.
+<p align="center">
+<a href="https://github.com/BlackDark/openebs-zfs-cleanup-controller/issues/new">Report a bug</a> · License: <a href="LICENSE">AGPL-3.0</a><br>
+<sub>This project is not affiliated with OpenEBS.</sub>
+</p>

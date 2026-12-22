@@ -1,0 +1,57 @@
+# Contributing
+
+Needs Go (version in `mise.toml`) and Docker. `mise run check` runs format, vet, lint, tests and Helm lint.
+
+## Build and run
+
+
+```bash
+# Build the unified binary (works for both controller and cronjob modes)
+make build
+
+# Build Docker image
+make docker-build
+```
+
+## Running
+
+```bash
+# Run as controller (long-running service) - default mode
+make run
+
+# Run as one-time job
+make run-cronjob
+
+# Or run directly with mode flags
+./bin/manager --mode=controller
+./bin/manager --mode=cronjob --timeout=10m
+```
+
+## Make targets
+
+```bash
+# Run tests
+make test
+
+# Format code
+make fmt
+
+# Run linter
+make vet
+```
+
+## Local testing
+
+```bash
+# build the binaries
+make build
+
+# Load envs
+echo "DRY_RUN=true" > .env                                     
+echo "RECONCILE_INTERVAL=30s" >> .env
+echo "LOG_LEVEL=debug" >> .env
+
+export $(cat .env | xargs)
+
+./bin/manager --mode=cronjob
+```
