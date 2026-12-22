@@ -418,6 +418,11 @@ func (vc *VolumeChecker) FindRelatedPV(ctx context.Context, zfsVol *zfsv1.ZFSVol
 				"pvsExamined", i+1)
 			return pv, nil
 		}
+	}
+
+	// Only after every CSI handle missed: a PV sharing the name may be unrelated.
+	for i := range pvList.Items {
+		pv := &pvList.Items[i]
 		if pv.Name == zfsVol.Name {
 			logger.V(1).Info("Found matching PV via direct name matching",
 				"pv", pv.Name,
@@ -426,7 +431,7 @@ func (vc *VolumeChecker) FindRelatedPV(ctx context.Context, zfsVol *zfsv1.ZFSVol
 				"pvClaimRef", pv.Spec.ClaimRef,
 				"searchMethod", "direct name matching",
 				"searchDuration", time.Since(startTime),
-				"pvsExamined", i+1)
+				"pvsExamined", len(pvList.Items))
 			return pv, nil
 		}
 	}

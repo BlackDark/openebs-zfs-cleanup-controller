@@ -721,9 +721,19 @@ func (r *ZFSVolumeReconciler) deleteZFSVolume(ctx context.Context, zfsVolume *zf
 			}
 		}
 
+		// The labels may have changed since the volume was validated.
+		inScope, err := r.inScope(latestVolume)
+		if err != nil {
+			return err
+		}
+		if !inScope {
+			return fmt.Errorf("ZFSVolume left the configured filters, not deleting")
+		}
+
 		// Attempt to delete the ZFSVolume using the latest version
 		attemptLogger.V(1).Info("Submitting deletion request to Kubernetes API")
-		if err := r.RateLimitedClient.Delete(ctx, latestVolume); err != nil {
+		unchanged := client.Preconditions{UID: &latestVolume.UID, ResourceVersion: &latestVolume.ResourceVersion}
+		if err := r.RateLimitedClient.Delete(ctx, latestVolume, unchanged); err != nil {
 			if errors.IsNotFound(err) {
 				// Volume was deleted between our Get and Delete calls - success
 				logger.Info("ZFSVolume was deleted between get and delete operations",
