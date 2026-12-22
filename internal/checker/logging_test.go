@@ -72,7 +72,7 @@ func TestOrphanCheckLogging(t *testing.T) {
 		WithObjects(zfsVolume).
 		Build()
 
-	volumeChecker := NewVolumeChecker(fakeClient, logCapture.GetLogger(), false, "", true)
+	volumeChecker := NewVolumeChecker(fakeClient, logCapture.GetLogger(), false, true)
 
 	ctx := context.Background()
 
@@ -127,7 +127,7 @@ func TestPVSearchLogging(t *testing.T) {
 		WithObjects(zfsVolume, pv).
 		Build()
 
-	volumeChecker := NewVolumeChecker(fakeClient, logCapture.GetLogger(), false, "pv.kubernetes.io/provisioned-by=zfs.csi.openebs.io", true)
+	volumeChecker := NewVolumeChecker(fakeClient, logCapture.GetLogger(), false, true)
 
 	ctx := context.Background()
 	foundPV, err := volumeChecker.FindRelatedPV(ctx, zfsVolume)
@@ -180,7 +180,7 @@ func TestPVCSearchLogging(t *testing.T) {
 		WithObjects(pv, pvc).
 		Build()
 
-	volumeChecker := NewVolumeChecker(fakeClient, logCapture.GetLogger(), false, "openebs.io/cas-type=zfs-localpv", true)
+	volumeChecker := NewVolumeChecker(fakeClient, logCapture.GetLogger(), false, true)
 
 	ctx := context.Background()
 	foundPVC, err := volumeChecker.FindRelatedPVC(ctx, pv)
@@ -222,7 +222,7 @@ func TestValidationLogging(t *testing.T) {
 		WithObjects(zfsVolume).
 		Build()
 
-	volumeChecker := NewVolumeChecker(fakeClient, logCapture.GetLogger(), false, "openebs.io/cas-type=zfs-localpv", true)
+	volumeChecker := NewVolumeChecker(fakeClient, logCapture.GetLogger(), false, true)
 
 	ctx := context.Background()
 
@@ -263,7 +263,7 @@ func TestDryRunActionLogging(t *testing.T) {
 		Build()
 
 	// Test dry-run mode
-	volumeChecker := NewVolumeChecker(fakeClient, logCapture.GetLogger(), true, "openebs.io/cas-type=zfs-localpv", true)
+	volumeChecker := NewVolumeChecker(fakeClient, logCapture.GetLogger(), true, true)
 
 	validation := &ValidationResult{
 		IsSafe: true,
@@ -307,7 +307,7 @@ func TestLiveActionLogging(t *testing.T) {
 		Build()
 
 	// Test live mode
-	volumeChecker := NewVolumeChecker(fakeClient, logCapture.GetLogger(), false, "openebs.io/cas-type=zfs-localpv", true)
+	volumeChecker := NewVolumeChecker(fakeClient, logCapture.GetLogger(), false, true)
 
 	validation := &ValidationResult{
 		IsSafe: true,
@@ -351,7 +351,7 @@ func TestValidationFailureLogging(t *testing.T) {
 		WithObjects(zfsVolume).
 		Build()
 
-	volumeChecker := NewVolumeChecker(fakeClient, logCapture.GetLogger(), false, "openebs.io/cas-type=zfs-localpv", true)
+	volumeChecker := NewVolumeChecker(fakeClient, logCapture.GetLogger(), false, true)
 
 	ctx := context.Background()
 
@@ -392,7 +392,7 @@ func TestStructuredLogging(t *testing.T) {
 		WithObjects(zfsVolume).
 		Build()
 
-	volumeChecker := NewVolumeChecker(fakeClient, logCapture.GetLogger(), false, "openebs.io/cas-type=zfs-localpv", true)
+	volumeChecker := NewVolumeChecker(fakeClient, logCapture.GetLogger(), false, true)
 
 	ctx := context.Background()
 

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	clientpkg "github.com/blackdark/openebs-zfsvolume-cleanup-controller/pkg/client"
 	"github.com/blackdark/openebs-zfsvolume-cleanup-controller/pkg/config"
 	"github.com/blackdark/openebs-zfsvolume-cleanup-controller/pkg/controller"
+	uberzap "go.uber.org/zap"
 	zapcore "go.uber.org/zap/zapcore"
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
@@ -21,6 +23,7 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
+	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 )
 
 var (
@@ -43,6 +46,7 @@ func main() {
 	var mode string
 	var metricsAddr string
 	var enableLeaderElection bool
+	var leaderElectionNamespace string
 	var probeAddr string
 	var showVersion bool
 	var gracefulShutdownTimeout string
@@ -52,11 +56,15 @@ func main() {
 	flag.StringVar(&mode, "mode", "controller", "Mode to run in: 'controller' for long-running service, 'cronjob' for one-time execution")
 
 	// Controller mode flags
-	flag.StringVar(&metricsAddr, "metrics-bind-address", ":8080", "The address the metric endpoint binds to.")
-	flag.StringVar(&probeAddr, "health-probe-bind-address", ":8081", "The address the probe endpoint binds to.")
+	flag.StringVar(&metricsAddr, "metrics-bind-address", "",
+		"The address the metric endpoint binds to. Defaults to :METRICS_PORT.")
+	flag.StringVar(&probeAddr, "health-probe-bind-address", "",
+		"The address the probe endpoint binds to. Defaults to :PROBE_PORT.")
 	flag.BoolVar(&enableLeaderElection, "leader-elect", false,
 		"Enable leader election for controller manager. "+
 			"Enabling this will ensure there is only one active controller manager.")
+	flag.StringVar(&leaderElectionNamespace, "leader-election-namespace", "",
+		"Namespace of the leader election lease. Required out of cluster, detected in cluster.")
 	flag.StringVar(&gracefulShutdownTimeout, "graceful-shutdown-timeout", "30s", "Maximum time to wait for graceful shutdown")
 
 	// Cronjob mode flags
@@ -100,7 +108,6 @@ func main() {
 		"APIBurst", cfg.APIBurst,
 		"NamespaceFilter", cfg.NamespaceFilter,
 		"LabelSelector", cfg.LabelSelector,
-		"PVLabelSelector", cfg.PVLabelSelector,
 		"MetricsPort", cfg.MetricsPort,
 		"ProbePort", cfg.ProbePort,
 		"EnableLeaderElection", cfg.EnableLeaderElection,
@@ -122,6 +129,7 @@ func main() {
 		opts.Level = zapcore.InfoLevel
 	}
 
+	applyLogFormat(&opts, cfg.LogFormat)
 	ctrl.SetLogger(zap.New(zap.UseFlagOptions(&opts)))
 
 	// Set mode-specific configuration
@@ -151,7 +159,35 @@ func main() {
 	if mode == "cronjob" {
 		runCronJob(cfg, version, timeout)
 	} else {
-		runController(cfg, version, metricsAddr, probeAddr, enableLeaderElection, gracefulShutdownTimeout)
+		runController(cfg, version, bindAddress(metricsAddr, cfg.MetricsPort), bindAddress(probeAddr, cfg.ProbePort),
+			enableLeaderElection || cfg.EnableLeaderElection,
+			leaderElectionNamespace, gracefulShutdownTimeout)
+	}
+}
+
+// bindAddress prefers the command line flag over the port from the environment
+func bindAddress(flagValue string, port int) string {
+	if flagValue != "" {
+		return flagValue
+	}
+	return fmt.Sprintf(":%d", port)
+}
+
+// applyLogFormat sets the encoder from LOG_FORMAT unless --zap-encoder chose one
+func applyLogFormat(opts *zap.Options, format string) {
+	if opts.NewEncoder != nil {
+		return
+	}
+	// NewEncoder, not Encoder: only then do the RFC3339 default and --zap-time-encoding apply.
+	opts.NewEncoder = func(options ...zap.EncoderConfigOption) zapcore.Encoder {
+		config, build := uberzap.NewProductionEncoderConfig(), zapcore.NewJSONEncoder
+		if strings.EqualFold(format, "text") {
+			config, build = uberzap.NewDevelopmentEncoderConfig(), zapcore.NewConsoleEncoder
+		}
+		for _, option := range options {
+			option(&config)
+		}
+		return build(config)
 	}
 }
 
@@ -254,7 +290,8 @@ func runCronJob(cfg *config.Config, version, timeout string) {
 	setupLog.Info("cleanup completed successfully", "exitCode", 0)
 }
 
-func runController(cfg *config.Config, version, metricsAddr, probeAddr string, enableLeaderElection bool, gracefulShutdownTimeout string) {
+func runController(cfg *config.Config, version, metricsAddr, probeAddr string, enableLeaderElection bool,
+	leaderElectionNamespace, gracefulShutdownTimeout string) {
 	// Parse graceful shutdown timeout
 	shutdownTimeout, err := time.ParseDuration(gracefulShutdownTimeout)
 	if err != nil {
@@ -272,10 +309,11 @@ func runController(cfg *config.Config, version, metricsAddr, probeAddr string, e
 	// Create controller manager with configurable reconcile intervals
 	mgr, err := ctrl.NewManager(ctrl.GetConfigOrDie(), ctrl.Options{
 		Scheme:                        scheme,
+		Metrics:                       metricsserver.Options{BindAddress: metricsAddr},
 		HealthProbeBindAddress:        probeAddr,
 		LeaderElection:                enableLeaderElection,
 		LeaderElectionID:              "zfsvolume-cleanup-controller",
-		LeaderElectionNamespace:       "openebs",
+		LeaderElectionNamespace:       leaderElectionNamespace,
 		GracefulShutdownTimeout:       &shutdownTimeout,
 		LeaderElectionReleaseOnCancel: true,
 	})
