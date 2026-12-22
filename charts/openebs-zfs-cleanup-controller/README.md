@@ -86,12 +86,6 @@ config:
   dryRun: false
 ```
 
-```yaml
-# Override image tag (applies to both deployment and cronjob modes)
-image:
-  tag: "0.1.5"
-```
-
 ## Monitoring
 
 The controller exposes metrics at port 8080 and health endpoints at port 8081 (Deployment mode only).
