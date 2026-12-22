@@ -100,7 +100,6 @@ func main() {
 		"APIBurst", cfg.APIBurst,
 		"NamespaceFilter", cfg.NamespaceFilter,
 		"LabelSelector", cfg.LabelSelector,
-		"PVLabelSelector", cfg.PVLabelSelector,
 		"MetricsPort", cfg.MetricsPort,
 		"ProbePort", cfg.ProbePort,
 		"EnableLeaderElection", cfg.EnableLeaderElection,

@@ -54,8 +54,7 @@ func NewZFSVolumeReconciler(client client.Client, scheme *runtime.Scheme, config
 		logger.Info("VolumeChecker: Caching disabled (controller mode). Will use direct API lookups for PV/PVC.")
 	}
 
-	// Only use PV label selector if user has configured it
-	volumeChecker := checker.NewVolumeChecker(rateLimitedClient, logger.WithName("volume-checker"), config.DryRun, config.PVLabelSelector, enableCaching)
+	volumeChecker := checker.NewVolumeChecker(rateLimitedClient, logger.WithName("volume-checker"), config.DryRun, enableCaching)
 	metricsCollector := metrics.NewMetricsCollector()
 
 	return &ZFSVolumeReconciler{
@@ -137,6 +136,18 @@ func (r *ZFSVolumeReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 		r.Metrics.RecordProcessingError(namespace, "api_error")
 		reconcileResult = "failed"
 		return ctrl.Result{}, fmt.Errorf("failed to get ZFSVolume: %w", getErr)
+	}
+
+	// The watch covers every ZFSVolume, so the filters have to be applied here.
+	inScope, err := r.inScope(zfsVolume)
+	if err != nil {
+		reconcileResult = "failed"
+		return ctrl.Result{}, err
+	}
+	if !inScope {
+		logger.V(1).Info("ZFSVolume is outside the configured filters, skipping")
+		reconcileResult = "success"
+		return ctrl.Result{}, nil
 	}
 
 	// Record that we processed a volume
@@ -248,6 +259,18 @@ func (r *ZFSVolumeReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 	r.Metrics.RecordDeletionAttempt(namespace, "success", time.Since(deletionStartTime))
 	reconcileResult = "success"
 	return ctrl.Result{}, nil
+}
+
+// inScope reports whether the namespace filter and label selector cover the volume
+func (r *ZFSVolumeReconciler) inScope(volume *zfsv1.ZFSVolume) (bool, error) {
+	if r.Config.NamespaceFilter != "" && volume.Namespace != r.Config.NamespaceFilter {
+		return false, nil
+	}
+	selector, err := labels.Parse(r.Config.LabelSelector)
+	if err != nil {
+		return false, fmt.Errorf("invalid label selector %q: %w", r.Config.LabelSelector, err)
+	}
+	return selector.Matches(labels.Set(volume.Labels)), nil
 }
 
 // findOrphanedZFSVolumes scans all ZFSVolumes and identifies orphaned candidates
@@ -698,9 +721,19 @@ func (r *ZFSVolumeReconciler) deleteZFSVolume(ctx context.Context, zfsVolume *zf
 			}
 		}
 
+		// The labels may have changed since the volume was validated.
+		inScope, err := r.inScope(latestVolume)
+		if err != nil {
+			return err
+		}
+		if !inScope {
+			return fmt.Errorf("ZFSVolume left the configured filters, not deleting")
+		}
+
 		// Attempt to delete the ZFSVolume using the latest version
 		attemptLogger.V(1).Info("Submitting deletion request to Kubernetes API")
-		if err := r.RateLimitedClient.Delete(ctx, latestVolume); err != nil {
+		unchanged := client.Preconditions{UID: &latestVolume.UID, ResourceVersion: &latestVolume.ResourceVersion}
+		if err := r.RateLimitedClient.Delete(ctx, latestVolume, unchanged); err != nil {
 			if errors.IsNotFound(err) {
 				// Volume was deleted between our Get and Delete calls - success
 				logger.Info("ZFSVolume was deleted between get and delete operations",
