@@ -95,7 +95,7 @@ func TestVolumeChecker_IsOrphaned(t *testing.T) {
 				WithObjects(objects...).
 				Build()
 
-			checker := NewVolumeChecker(fakeClient, logr.Discard(), false, "", true)
+			checker := NewVolumeChecker(fakeClient, logr.Discard(), false, true)
 			validation, err := checker.ValidateForAction(context.TODO(), tt.zfsVolume)
 			if tt.expectError && err == nil {
 				t.Errorf("Expected error but got none")
@@ -292,7 +292,7 @@ func TestVolumeChecker_IsOrphaned_EdgeCases(t *testing.T) {
 				WithObjects(objects...).
 				Build()
 
-			checker := NewVolumeChecker(fakeClient, logr.Discard(), false, "", true)
+			checker := NewVolumeChecker(fakeClient, logr.Discard(), false, true)
 			validation, err := checker.ValidateForAction(context.TODO(), tt.zfsVolume)
 			if tt.expectError && err == nil {
 				t.Errorf("Expected error but got none")
@@ -432,7 +432,7 @@ func TestVolumeChecker_FindRelatedPV(t *testing.T) {
 				WithObjects(objects...).
 				Build()
 
-			checker := NewVolumeChecker(fakeClient, logr.Discard(), false, "", true)
+			checker := NewVolumeChecker(fakeClient, logr.Discard(), false, true)
 			result, err := checker.FindRelatedPV(context.TODO(), tt.zfsVolume)
 
 			if tt.expectError && err == nil {
@@ -607,7 +607,7 @@ func TestVolumeChecker_FindRelatedPVC(t *testing.T) {
 				WithObjects(objects...).
 				Build()
 
-			checker := NewVolumeChecker(fakeClient, logr.Discard(), false, "", true)
+			checker := NewVolumeChecker(fakeClient, logr.Discard(), false, true)
 			result, err := checker.FindRelatedPVC(context.TODO(), tt.pv)
 
 			if tt.expectError && err == nil {
@@ -842,7 +842,7 @@ func TestVolumeChecker_ValidateForDeletion(t *testing.T) {
 				WithObjects(objects...).
 				Build()
 
-			checker := NewVolumeChecker(fakeClient, logr.Discard(), false, "", true)
+			checker := NewVolumeChecker(fakeClient, logr.Discard(), false, true)
 			result, err := checker.ValidateForAction(context.TODO(), tt.zfsVolume)
 
 			if tt.expectError && err == nil {
@@ -871,13 +871,13 @@ func TestVolumeChecker_DryRunMode(t *testing.T) {
 		Build()
 
 		// Test dry-run mode
-	dryRunChecker := NewVolumeChecker(fakeClient, logr.Discard(), true, "", true)
+	dryRunChecker := NewVolumeChecker(fakeClient, logr.Discard(), true, true)
 	if !dryRunChecker.IsDryRun() {
 		t.Errorf("Expected dry-run mode to be true")
 	}
 
 	// Test normal mode
-	normalChecker := NewVolumeChecker(fakeClient, logr.Discard(), false, "", true)
+	normalChecker := NewVolumeChecker(fakeClient, logr.Discard(), false, true)
 	if normalChecker.IsDryRun() {
 		t.Errorf("Expected dry-run mode to be false")
 	}
@@ -913,12 +913,12 @@ func TestVolumeChecker_LogDeletionAction(t *testing.T) {
 	}
 
 	// Test dry-run mode logging (should not cause errors)
-	dryRunChecker := NewVolumeChecker(fakeClient, logr.Discard(), true, "", true)
+	dryRunChecker := NewVolumeChecker(fakeClient, logr.Discard(), true, true)
 	dryRunChecker.LogDeletionAction(zfsVolume, safeValidation)
 	dryRunChecker.LogDeletionAction(zfsVolume, unsafeValidation)
 
 	// Test normal mode logging (should not cause errors)
-	normalChecker := NewVolumeChecker(fakeClient, logr.Discard(), false, "", true)
+	normalChecker := NewVolumeChecker(fakeClient, logr.Discard(), false, true)
 	normalChecker.LogDeletionAction(zfsVolume, safeValidation)
 	normalChecker.LogDeletionAction(zfsVolume, unsafeValidation)
 }
@@ -949,7 +949,7 @@ func TestVolumeChecker_ValidationResult_MultipleErrors(t *testing.T) {
 		},
 	}
 
-	checker := NewVolumeChecker(fakeClient, logr.Discard(), false, "", true)
+	checker := NewVolumeChecker(fakeClient, logr.Discard(), false, true)
 	result, err := checker.ValidateForAction(context.TODO(), zfsVolume)
 
 	if err != nil {
@@ -1072,7 +1072,7 @@ func TestVolumeChecker_ValidateForDeletion_MixedFinalizers(t *testing.T) {
 				WithObjects(objects...).
 				Build()
 
-			checker := NewVolumeChecker(fakeClient, logr.Discard(), false, "", true)
+			checker := NewVolumeChecker(fakeClient, logr.Discard(), false, true)
 			result, err := checker.ValidateForAction(context.TODO(), tt.zfsVolume)
 
 			if tt.expectError && err == nil {

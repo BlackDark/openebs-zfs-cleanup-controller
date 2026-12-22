@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"k8s.io/apimachinery/pkg/labels"
 )
 
 // Config holds all configuration for the ZFSVolume cleanup controller
@@ -29,7 +31,6 @@ type Config struct {
 	// Filtering options
 	NamespaceFilter string
 	LabelSelector   string
-	PVLabelSelector string
 
 	// Server configuration
 	MetricsPort          int
@@ -67,7 +68,6 @@ func LoadConfig() (*Config, error) {
 		ListOperationTimeout:    getDurationEnv("LIST_OPERATION_TIMEOUT", time.Minute*2),
 		NamespaceFilter:         getStringEnv("NAMESPACE_FILTER", ""),
 		LabelSelector:           getStringEnv("LABEL_SELECTOR", ""),
-		PVLabelSelector:         getStringEnv("PV_LABEL_SELECTOR", ""),
 		MetricsPort:             getIntEnv("METRICS_PORT", 8080),
 		ProbePort:               getIntEnv("PROBE_PORT", 8081),
 		EnableLeaderElection:    getBoolEnv("ENABLE_LEADER_ELECTION", false),
@@ -214,6 +214,14 @@ func (c *Config) Validate() error {
 		})
 	}
 
+	if _, err := labels.Parse(c.LabelSelector); err != nil {
+		errors = append(errors, ValidationError{
+			Field:   "LABEL_SELECTOR",
+			Value:   c.LabelSelector,
+			Message: fmt.Sprintf("not a valid label selector: %v", err),
+		})
+	}
+
 	// Validate LogLevel
 	validLogLevels := []string{"debug", "info", "warn", "error"}
 	if !contains(validLogLevels, strings.ToLower(c.LogLevel)) {
@@ -244,8 +252,8 @@ func (c *Config) Validate() error {
 
 // String returns a string representation of the configuration (excluding sensitive data)
 func (c *Config) String() string {
-	return fmt.Sprintf("Config{DryRun: %t, ReconcileInterval: %s, MaxConcurrentReconciles: %d, RetryBackoffBase: %s, MaxRetryAttempts: %d, APIRateLimit: %.2f, APIBurst: %d, ReconcileTimeout: %s, ListOperationTimeout: %s, NamespaceFilter: %q, LabelSelector: %q, PVLabelSelector: %q, MetricsPort: %d, ProbePort: %d, EnableLeaderElection: %t, LogLevel: %q, LogFormat: %q}",
-		c.DryRun, c.ReconcileInterval, c.MaxConcurrentReconciles, c.RetryBackoffBase, c.MaxRetryAttempts, c.APIRateLimit, c.APIBurst, c.ReconcileTimeout, c.ListOperationTimeout, c.NamespaceFilter, c.LabelSelector, c.PVLabelSelector, c.MetricsPort, c.ProbePort, c.EnableLeaderElection, c.LogLevel, c.LogFormat)
+	return fmt.Sprintf("Config{DryRun: %t, ReconcileInterval: %s, MaxConcurrentReconciles: %d, RetryBackoffBase: %s, MaxRetryAttempts: %d, APIRateLimit: %.2f, APIBurst: %d, ReconcileTimeout: %s, ListOperationTimeout: %s, NamespaceFilter: %q, LabelSelector: %q, MetricsPort: %d, ProbePort: %d, EnableLeaderElection: %t, LogLevel: %q, LogFormat: %q}",
+		c.DryRun, c.ReconcileInterval, c.MaxConcurrentReconciles, c.RetryBackoffBase, c.MaxRetryAttempts, c.APIRateLimit, c.APIBurst, c.ReconcileTimeout, c.ListOperationTimeout, c.NamespaceFilter, c.LabelSelector, c.MetricsPort, c.ProbePort, c.EnableLeaderElection, c.LogLevel, c.LogFormat)
 }
 
 func getStringEnv(key, defaultValue string) string {

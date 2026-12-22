@@ -7,7 +7,6 @@ import (
 
 	"github.com/go-logr/logr"
 	corev1 "k8s.io/api/core/v1"
-	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -30,11 +29,10 @@ type volumeCache struct {
 
 type VolumeChecker struct {
 	client.Client
-	logger          logr.Logger
-	dryRun          bool
-	pvLabelSelector string
-	cache           *volumeCache
-	enableCaching   bool
+	logger        logr.Logger
+	dryRun        bool
+	cache         *volumeCache
+	enableCaching bool
 }
 
 // ValidationResult is the result of safety validation checks
@@ -46,17 +44,16 @@ type ValidationResult struct {
 }
 
 // NewVolumeChecker creates a new VolumeChecker instance
-func NewVolumeChecker(client client.Client, logger logr.Logger, dryRun bool, pvLabelSelector string, enableCaching bool) *VolumeChecker {
+func NewVolumeChecker(client client.Client, logger logr.Logger, dryRun bool, enableCaching bool) *VolumeChecker {
 	ttl := defaultCacheTTL
 	if !enableCaching {
 		ttl = 0
 	}
 	return &VolumeChecker{
-		Client:          client,
-		logger:          logger,
-		dryRun:          dryRun,
-		pvLabelSelector: pvLabelSelector,
-		enableCaching:   enableCaching,
+		Client:        client,
+		logger:        logger,
+		dryRun:        dryRun,
+		enableCaching: enableCaching,
 		cache: &volumeCache{
 			pv:  make(map[string]*corev1.PersistentVolume),
 			pvc: make(map[string]*corev1.PersistentVolumeClaim),
@@ -103,13 +100,7 @@ func (vc *VolumeChecker) PopulateCache(ctx context.Context) error {
 
 func (vc *VolumeChecker) populatePVCache(ctx context.Context, logger logr.Logger) error {
 	pvList := &corev1.PersistentVolumeList{}
-	opts := []client.ListOption{}
-	if vc.pvLabelSelector != "" {
-		if selector, err := labels.Parse(vc.pvLabelSelector); err == nil {
-			opts = append(opts, client.MatchingLabelsSelector{Selector: selector})
-		}
-	}
-	if err := vc.List(ctx, pvList, opts...); err != nil {
+	if err := vc.List(ctx, pvList); err != nil {
 		return err
 	}
 	for i := range pvList.Items {
@@ -392,22 +383,10 @@ func (vc *VolumeChecker) FindRelatedPV(ctx context.Context, zfsVol *zfsv1.ZFSVol
 
 	logger.V(1).Info("Starting search for related PersistentVolume",
 		"searchTarget", zfsVol.Name,
-		"searchMethod", "CSI volumeHandle matching",
-		"pvLabelSelector", vc.pvLabelSelector)
+		"searchMethod", "CSI volumeHandle matching")
 
 	pvList := &corev1.PersistentVolumeList{}
-	listOpts := []client.ListOption{}
-	if vc.pvLabelSelector != "" {
-		selector, err := labels.Parse(vc.pvLabelSelector)
-		if err != nil {
-			logger.Error(err, "Failed to parse PV label selector, skipping filter",
-				"selector", vc.pvLabelSelector,
-				"error", err.Error())
-		} else {
-			listOpts = append(listOpts, client.MatchingLabelsSelector{Selector: selector})
-		}
-	}
-	if err := vc.List(ctx, pvList, listOpts...); err != nil {
+	if err := vc.List(ctx, pvList); err != nil {
 		logger.Error(err, "Failed to list PersistentVolumes from Kubernetes API",
 			"error", err.Error(),
 			"context", "PV listing",
@@ -418,8 +397,7 @@ func (vc *VolumeChecker) FindRelatedPV(ctx context.Context, zfsVol *zfsv1.ZFSVol
 	logger.V(2).Info("Retrieved PersistentVolume list",
 		"totalPVs", len(pvList.Items),
 		"searchTarget", zfsVol.Name,
-		"listDuration", time.Since(startTime),
-		"labelSelector", vc.pvLabelSelector)
+		"listDuration", time.Since(startTime))
 
 	for i := range pvList.Items {
 		pv := &pvList.Items[i]
