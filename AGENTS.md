@@ -16,7 +16,7 @@ Follows https://github.com/BlackDark/agent-presets/blob/main/stack/core.md.
 
 - `cmd/`: controller entrypoint.
 - `internal/checker/`: orphan detection.
-- `pkg/controller/`, `pkg/manager/`: reconciliation and lifecycle.
+- `pkg/controller/`: reconciliation.
 - `pkg/apis/`: API types; generated deepcopy code is not hand-edited.
 - `charts/openebs-zfs-cleanup-controller/`: Helm deployment.
 
