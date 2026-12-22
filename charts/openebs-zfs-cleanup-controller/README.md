@@ -27,11 +27,13 @@ This chart deploys the OpenEBS ZFS Cleanup Controller, which automatically ident
 
 ```bash
 # Install the chart
-helm install zfs-cleanup ./charts/openebs-zfs-cleanup-controller -n openebs
+helm install zfs-cleanup ./charts/openebs-zfs-cleanup-controller -n openebs --create-namespace
 
 # Install with custom values
-helm install zfs-cleanup ./charts/openebs-zfs-cleanup-controller -n openebs -f my-values.yaml
+helm install zfs-cleanup ./charts/openebs-zfs-cleanup-controller -n openebs --create-namespace -f my-values.yaml
 ```
+
+The commands below assume the namespace `openebs`; replace it if your release lives elsewhere.
 
 ## Configuration
 
@@ -48,8 +50,6 @@ The following table lists the configurable parameters of the chart and their def
 | `config.maxConcurrentReconciles` | Max concurrent reconciles | unset (app default `1`) |
 | `cronJob.schedule` | Cron schedule for cleanup | `"0 2 * * *"` |
 | `rbac.create` | Create RBAC resources | `true` |
-
-The chart is installed into the release namespace.
 
 ## Example Values
 
