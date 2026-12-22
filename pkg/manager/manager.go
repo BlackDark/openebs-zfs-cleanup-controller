@@ -46,6 +46,7 @@ func NewControllerManager(cfg *config.Config, restConfig *rest.Config) (*Control
 		logger:  logger,
 	}
 
+	// Add custom health checks
 	if err := cm.setupHealthChecks(); err != nil {
 		return nil, fmt.Errorf("failed to setup health checks: %w", err)
 	}
@@ -55,6 +56,7 @@ func NewControllerManager(cfg *config.Config, restConfig *rest.Config) (*Control
 
 // setupHealthChecks configures health and readiness checks
 func (cm *ControllerManager) setupHealthChecks() error {
+	// Add a custom readiness check that validates ZFS CRD availability
 	readinessCheck := func(req *http.Request) error {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
@@ -78,6 +80,7 @@ func (cm *ControllerManager) setupHealthChecks() error {
 		return fmt.Errorf("failed to add ZFS CRD readiness check: %w", err)
 	}
 
+	// Add a liveness check that ensures the manager is responsive
 	livenessCheck := healthz.Ping
 	if err := cm.manager.AddHealthzCheck("ping", livenessCheck); err != nil {
 		return fmt.Errorf("failed to add liveness check: %w", err)
@@ -94,6 +97,7 @@ func (cm *ControllerManager) Start(ctx context.Context) error {
 		"leaderElection", cm.config.EnableLeaderElection,
 	)
 
+	// Validate initial connection before starting
 	c := cm.manager.GetClient()
 	if err := clientpkg.ValidateConnection(ctx, c); err != nil {
 		return fmt.Errorf("initial connection validation failed: %w", err)
