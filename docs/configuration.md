@@ -1,9 +1,9 @@
 # Configuration
 
-The controller is configured through environment variables. Out-of-range values make it exit with code 1 at startup, currently without a log message. Values that cannot be parsed are ignored and the default applies: use `true` or `false` for `DRY_RUN`, because `DRY_RUN=yes` falls back to `false` and enables deletion.
+The controller is configured through environment variables. A value that cannot be parsed or is out of range stops it at startup with a message naming the variable.
 
 > [!IMPORTANT]
-> Releases up to 0.1.5 ignore `NAMESPACE_FILTER` and `LABEL_SELECTOR` in controller mode, and ignore the port, leader election and log format variables.
+> Releases up to 0.1.5 silently use the default for an unparsable value (so `DRY_RUN=yes` enables deletion), ignore `NAMESPACE_FILTER` and `LABEL_SELECTOR` in controller mode, and ignore the port, leader election and log format variables.
 
 | Variable | Default | Description |
 | --- | --- | --- |
@@ -38,6 +38,7 @@ One binary and image serve both:
 ## Troubleshooting
 
 - **❌ Controller fails to start:**
+	- 📋 The error on stderr names the variable.
 	- ✅ Check that the variables you set are within the limits above.
 - **🔍 No orphaned volumes detected:**
 	- 🔍 A volume is orphaned when it has no PV, or its PV has no PVC and the reclaim policy is not `Retain`.
