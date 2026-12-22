@@ -12,32 +12,26 @@ import (
 
 // Config holds all configuration for the ZFSVolume cleanup controller
 type Config struct {
-	// Execution mode
 	DryRun            bool
 	CronJobMode       bool // Whether running in cronjob mode (affects caching strategy)
 	ReconcileInterval time.Duration
 
-	// Safety settings
 	MaxConcurrentReconciles int
 	RetryBackoffBase        time.Duration
 	MaxRetryAttempts        int
 
-	// Rate limiting settings
 	APIRateLimit         float64       // Requests per second to Kubernetes API
 	APIBurst             int           // Maximum burst size for API requests
 	ReconcileTimeout     time.Duration // Maximum time for a single reconcile operation
 	ListOperationTimeout time.Duration // Maximum time for list operations
 
-	// Filtering options
 	NamespaceFilter string
 	LabelSelector   string
 
-	// Server configuration
 	MetricsPort          int
 	ProbePort            int
 	EnableLeaderElection bool
 
-	// Logging
 	LogLevel  string
 	LogFormat string
 }
@@ -90,7 +84,6 @@ func LoadConfig() (*Config, error) {
 func (c *Config) Validate() error {
 	var errors []ValidationError
 
-	// Validate ReconcileInterval
 	if c.ReconcileInterval <= 0 {
 		errors = append(errors, ValidationError{
 			Field:   "RECONCILE_INTERVAL",
@@ -106,7 +99,6 @@ func (c *Config) Validate() error {
 		})
 	}
 
-	// Validate MaxConcurrentReconciles
 	if c.MaxConcurrentReconciles <= 0 {
 		errors = append(errors, ValidationError{
 			Field:   "MAX_CONCURRENT_RECONCILES",
@@ -122,7 +114,6 @@ func (c *Config) Validate() error {
 		})
 	}
 
-	// Validate RetryBackoffBase
 	if c.RetryBackoffBase <= 0 {
 		errors = append(errors, ValidationError{
 			Field:   "RETRY_BACKOFF_BASE",
@@ -138,7 +129,6 @@ func (c *Config) Validate() error {
 		})
 	}
 
-	// Validate MaxRetryAttempts
 	if c.MaxRetryAttempts < 0 {
 		errors = append(errors, ValidationError{
 			Field:   "MAX_RETRY_ATTEMPTS",
@@ -154,7 +144,6 @@ func (c *Config) Validate() error {
 		})
 	}
 
-	// Validate APIRateLimit
 	if c.APIRateLimit <= 0 {
 		errors = append(errors, ValidationError{
 			Field:   "API_RATE_LIMIT",
@@ -170,7 +159,6 @@ func (c *Config) Validate() error {
 		})
 	}
 
-	// Validate APIBurst
 	if c.APIBurst <= 0 {
 		errors = append(errors, ValidationError{
 			Field:   "API_BURST",
@@ -186,7 +174,6 @@ func (c *Config) Validate() error {
 		})
 	}
 
-	// Validate ReconcileTimeout
 	if c.ReconcileTimeout <= 0 {
 		errors = append(errors, ValidationError{
 			Field:   "RECONCILE_TIMEOUT",
@@ -202,7 +189,6 @@ func (c *Config) Validate() error {
 		})
 	}
 
-	// Validate ListOperationTimeout
 	if c.ListOperationTimeout <= 0 {
 		errors = append(errors, ValidationError{
 			Field:   "LIST_OPERATION_TIMEOUT",
@@ -226,7 +212,6 @@ func (c *Config) Validate() error {
 		})
 	}
 
-	// Validate LogLevel
 	validLogLevels := []string{"debug", "info", "warn", "error"}
 	if !contains(validLogLevels, strings.ToLower(c.LogLevel)) {
 		errors = append(errors, ValidationError{
@@ -236,7 +221,6 @@ func (c *Config) Validate() error {
 		})
 	}
 
-	// Validate LogFormat
 	validLogFormats := []string{"json", "text"}
 	if !contains(validLogFormats, strings.ToLower(c.LogFormat)) {
 		errors = append(errors, ValidationError{
@@ -246,7 +230,6 @@ func (c *Config) Validate() error {
 		})
 	}
 
-	// Return first validation error if any exist
 	if len(errors) > 0 {
 		return errors[0]
 	}

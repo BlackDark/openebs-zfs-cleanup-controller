@@ -41,11 +41,8 @@ type ZFSVolumeReconciler struct {
 
 // NewZFSVolumeReconciler creates a new ZFSVolumeReconciler instance
 func NewZFSVolumeReconciler(client client.Client, scheme *runtime.Scheme, config *config.Config, logger logr.Logger) *ZFSVolumeReconciler {
-	// Create rate-limited client wrapper
 	rateLimitedClient := ratelimiter.NewRateLimitedClient(client, config.APIRateLimit, config.APIBurst)
 
-	// Use rate-limited client for volume checker with configurable PV label selector
-	// Enable caching for cronjob mode, disable for controller mode
 	enableCaching := config.CronJobMode
 
 	if enableCaching {
@@ -78,11 +75,9 @@ func (r *ZFSVolumeReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 		namespace = "cluster-wide"
 	}
 
-	// Create a timeout context for this reconciliation
 	reconcileCtx, cancel := context.WithTimeout(ctx, r.Config.ReconcileTimeout)
 	defer cancel()
 
-	// Log context deadline and parent context error (if any)
 	if deadline, ok := reconcileCtx.Deadline(); ok {
 		logger.V(1).Info("Reconcile context created",
 			"deadline", deadline,
@@ -96,7 +91,6 @@ func (r *ZFSVolumeReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 		)
 	}
 
-	// Track active reconciliations
 	r.Metrics.IncActiveReconciliations(namespace)
 	defer r.Metrics.DecActiveReconciliations(namespace)
 
@@ -108,17 +102,14 @@ func (r *ZFSVolumeReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 	defer func() {
 		duration := time.Since(startTime)
 		logger.V(1).Info("Reconciliation completed", "duration", duration)
-		// Log context error if present (e.g., context canceled or deadline exceeded)
 		if reconcileCtx.Err() != nil {
 			logger.Error(reconcileCtx.Err(), "Reconcile context ended with error",
 				"contextError", reconcileCtx.Err().Error(),
 			)
 		}
-		// Record reconciliation metrics
 		r.Metrics.RecordReconciliation(namespace, reconcileResult, duration)
 	}()
 
-	// Get the ZFSVolume resource using rate-limited client
 	zfsVolume := &zfsv1.ZFSVolume{}
 	getErr := r.RateLimitedClient.Get(reconcileCtx, req.NamespacedName, zfsVolume)
 	if getErr != nil {
@@ -128,7 +119,6 @@ func (r *ZFSVolumeReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 			reconcileResult = "success"
 			return ctrl.Result{}, nil
 		}
-		// Enhanced error logging - Requirement 4.5
 		logger.Error(getErr, "Failed to get ZFSVolume from API server",
 			"namespace", req.Namespace,
 			"name", req.Name,
@@ -161,7 +151,6 @@ func (r *ZFSVolumeReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 		"finalizers", zfsVolume.Finalizers,
 		"deletionTimestamp", zfsVolume.DeletionTimestamp)
 
-	// Check if the ZFSVolume is being deleted
 	if zfsVolume.DeletionTimestamp != nil {
 		logger.V(1).Info("ZFSVolume is being deleted, skipping reconciliation",
 			"deletionTimestamp", zfsVolume.DeletionTimestamp)
@@ -169,7 +158,6 @@ func (r *ZFSVolumeReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 		return ctrl.Result{}, nil
 	}
 
-	// Validate for action (includes orphan check)
 	logger.V(1).Info("Validating ZFSVolume for action (includes orphan check)")
 	validation, err := r.VolumeChecker.ValidateForAction(reconcileCtx, zfsVolume)
 	if err != nil {
@@ -192,10 +180,8 @@ func (r *ZFSVolumeReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 		return ctrl.Result{RequeueAfter: r.Config.ReconcileInterval}, nil
 	}
 
-	// Record orphaned volume found
 	r.Metrics.RecordOrphanedVolume(namespace)
 
-	// Enhanced orphaned volume logging - Requirement 4.3
 	logger.Info("Found orphaned ZFSVolume",
 		"volumeName", zfsVolume.Name,
 		"namespace", zfsVolume.Namespace,
@@ -203,7 +189,6 @@ func (r *ZFSVolumeReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 		"age", time.Since(zfsVolume.CreationTimestamp.Time).String(),
 		"status", "orphaned")
 
-	// Log the action (dry-run or actual) - Requirement 4.6
 	r.VolumeChecker.LogDeletionAction(zfsVolume, validation)
 
 	if !validation.IsSafe {
@@ -216,7 +201,6 @@ func (r *ZFSVolumeReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 		return ctrl.Result{RequeueAfter: r.Config.ReconcileInterval}, nil
 	}
 
-	// If dry-run mode, don't actually delete - Requirement 4.6
 	if r.Config.DryRun {
 		logger.Info("DRY-RUN: Would delete ZFSVolume",
 			"action", "delete",
@@ -229,7 +213,6 @@ func (r *ZFSVolumeReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 		return ctrl.Result{RequeueAfter: r.Config.ReconcileInterval}, nil
 	}
 
-	// Perform the actual deletion
 	logger.Info("Attempting to delete orphaned ZFSVolume",
 		"action", "delete",
 		"mode", "live",
@@ -238,7 +221,6 @@ func (r *ZFSVolumeReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 
 	deletionStartTime := time.Now()
 	if err := r.deleteZFSVolume(reconcileCtx, zfsVolume); err != nil {
-		// Enhanced error logging - Requirement 4.4, 4.5
 		logger.Error(err, "Failed to delete ZFSVolume",
 			"volumeName", zfsVolume.Name,
 			"namespace", zfsVolume.Namespace,
@@ -278,17 +260,14 @@ func (r *ZFSVolumeReconciler) findOrphanedZFSVolumes(ctx context.Context) (*Reco
 	startTime := time.Now()
 	logger := r.Logger.WithName("find-orphaned").WithValues("scanID", time.Now().UnixNano())
 
-	// Determine namespace for metrics (use filter or cluster-wide)
 	metricsNamespace := r.Config.NamespaceFilter
 	if metricsNamespace == "" {
 		metricsNamespace = "cluster-wide"
 	}
 
-	// Track active reconciliation
 	r.Metrics.IncActiveReconciliations(metricsNamespace)
 	defer r.Metrics.DecActiveReconciliations(metricsNamespace)
 
-	// Enhanced startup logging - Requirement 4.1, 4.2
 	logger.Info("Starting comprehensive scan for orphaned ZFSVolumes",
 		"dryRun", r.Config.DryRun,
 		"namespaceFilter", r.Config.NamespaceFilter,
@@ -303,16 +282,13 @@ func (r *ZFSVolumeReconciler) findOrphanedZFSVolumes(ctx context.Context) (*Reco
 		ProcessingErrors: []error{},
 	}
 
-	// Build list options with filters and pagination
 	listOpts := []client.ListOption{}
 
-	// Apply namespace filter if configured
 	if r.Config.NamespaceFilter != "" {
 		listOpts = append(listOpts, client.InNamespace(r.Config.NamespaceFilter))
 		logger.V(1).Info("Applying namespace filter", "namespace", r.Config.NamespaceFilter)
 	}
 
-	// Apply label selector if configured
 	if r.Config.LabelSelector != "" {
 		selector, err := labels.Parse(r.Config.LabelSelector)
 		if err != nil {
@@ -326,7 +302,6 @@ func (r *ZFSVolumeReconciler) findOrphanedZFSVolumes(ctx context.Context) (*Reco
 		}
 	}
 
-	// Create a timeout context for list operations
 	listCtx, listCancel := context.WithTimeout(ctx, r.Config.ListOperationTimeout)
 	defer listCancel()
 
@@ -376,7 +351,6 @@ func (r *ZFSVolumeReconciler) findOrphanedZFSVolumes(ctx context.Context) (*Reco
 			"hasMorePages", continueToken != "")
 	}
 
-	// If pagination is not supported, do a single non-paginated list
 	if !paginationSupported {
 		zfsVolumeList := &zfsv1.ZFSVolumeList{}
 		if err := r.RateLimitedClient.List(listCtx, zfsVolumeList, listOpts...); err != nil {
@@ -409,7 +383,6 @@ func (r *ZFSVolumeReconciler) findOrphanedZFSVolumes(ctx context.Context) (*Reco
 		// Continue without cache - fallback to direct API calls
 	}
 
-	// Process each ZFSVolume
 	for i, zfsVolume := range allZFSVolumes {
 		volumeStartTime := time.Now()
 		volumeNamespace := zfsVolume.Namespace
@@ -428,10 +401,8 @@ func (r *ZFSVolumeReconciler) findOrphanedZFSVolumes(ctx context.Context) (*Reco
 			"age", time.Since(zfsVolume.CreationTimestamp.Time).String(),
 			"finalizers", zfsVolume.Finalizers)
 
-		// Record that we processed a volume
 		r.Metrics.RecordVolumeProcessed(volumeNamespace)
 
-		// Skip volumes that are being deleted
 		if zfsVolume.DeletionTimestamp != nil {
 			volumeLogger.V(1).Info("Skipping ZFSVolume that is being deleted",
 				"action", "skip",
@@ -442,7 +413,6 @@ func (r *ZFSVolumeReconciler) findOrphanedZFSVolumes(ctx context.Context) (*Reco
 
 		volumeKey := fmt.Sprintf("%s/%s", zfsVolume.Namespace, zfsVolume.Name)
 
-		// Validate for action (includes orphan check)
 		volumeLogger.V(1).Info("Validating ZFSVolume for action (includes orphan check)")
 		validation, err := r.VolumeChecker.ValidateForAction(ctx, &zfsVolume)
 		if err != nil {
@@ -465,10 +435,8 @@ func (r *ZFSVolumeReconciler) findOrphanedZFSVolumes(ctx context.Context) (*Reco
 
 		result.OrphanedVolumes = append(result.OrphanedVolumes, volumeKey)
 
-		// Record orphaned volume found
 		r.Metrics.RecordOrphanedVolume(volumeNamespace)
 
-		// Enhanced orphaned volume logging - Requirement 4.3
 		volumeLogger.Info("Found orphaned ZFSVolume",
 			"status", "orphaned",
 			"volumeName", zfsVolume.Name,
@@ -478,7 +446,6 @@ func (r *ZFSVolumeReconciler) findOrphanedZFSVolumes(ctx context.Context) (*Reco
 			"finalizers", zfsVolume.Finalizers,
 			"orphanedCount", len(result.OrphanedVolumes))
 
-		// Log the action (dry-run or actual) - Requirement 4.6
 		r.VolumeChecker.LogDeletionAction(&zfsVolume, validation)
 
 		if !validation.IsSafe {
@@ -490,7 +457,6 @@ func (r *ZFSVolumeReconciler) findOrphanedZFSVolumes(ctx context.Context) (*Reco
 			continue
 		}
 
-		// If dry-run mode, don't actually delete - Requirement 4.6
 		if r.Config.DryRun {
 			volumeLogger.Info("DRY-RUN: Would delete ZFSVolume",
 				"action", "delete",
@@ -501,7 +467,6 @@ func (r *ZFSVolumeReconciler) findOrphanedZFSVolumes(ctx context.Context) (*Reco
 			continue
 		}
 
-		// Perform the actual deletion
 		volumeLogger.Info("Attempting to delete orphaned ZFSVolume",
 			"action", "delete",
 			"mode", "live",
@@ -509,7 +474,6 @@ func (r *ZFSVolumeReconciler) findOrphanedZFSVolumes(ctx context.Context) (*Reco
 
 		deletionStartTime := time.Now()
 		if err := r.deleteZFSVolume(ctx, &zfsVolume); err != nil {
-			// Enhanced error logging - Requirement 4.4, 4.5
 			volumeLogger.Error(err, "Failed to delete ZFSVolume",
 				"action", "delete",
 				"status", "failed",
@@ -524,7 +488,6 @@ func (r *ZFSVolumeReconciler) findOrphanedZFSVolumes(ctx context.Context) (*Reco
 
 		result.DeletedVolumes = append(result.DeletedVolumes, volumeKey)
 		r.Metrics.RecordDeletionAttempt(volumeNamespace, "success", time.Since(deletionStartTime))
-		// Enhanced success logging - Requirement 4.4
 		volumeLogger.Info("Successfully deleted orphaned ZFSVolume",
 			"action", "delete",
 			"status", "success",
@@ -533,7 +496,6 @@ func (r *ZFSVolumeReconciler) findOrphanedZFSVolumes(ctx context.Context) (*Reco
 	}
 
 	totalDuration := time.Since(startTime)
-	// Enhanced completion logging - Requirement 4.2, 4.3, 4.4
 	logger.Info("Completed scan for orphaned ZFSVolumes",
 		"totalProcessed", len(allZFSVolumes),
 		"orphanedFound", len(result.OrphanedVolumes),
@@ -546,7 +508,6 @@ func (r *ZFSVolumeReconciler) findOrphanedZFSVolumes(ctx context.Context) (*Reco
 		"deletedVolumes", result.DeletedVolumes,
 		"failedDeletions", result.FailedDeletions)
 
-	// Log processing errors if any - Requirement 4.5
 	if len(result.ProcessingErrors) > 0 {
 		logger.Info("Processing errors encountered during scan",
 			"errorCount", len(result.ProcessingErrors))
@@ -555,7 +516,6 @@ func (r *ZFSVolumeReconciler) findOrphanedZFSVolumes(ctx context.Context) (*Reco
 		}
 	}
 
-	// Record final reconciliation metrics
 	reconcileResult := "success"
 	if len(result.ProcessingErrors) > 0 {
 		reconcileResult = "partial_failure"
@@ -591,7 +551,6 @@ func (r *ZFSVolumeReconciler) deleteZFSVolume(ctx context.Context, zfsVolume *zf
 		"maxRetryAttempts", r.Config.MaxRetryAttempts,
 		"retryBackoffBase", r.Config.RetryBackoffBase)
 
-	// Check if the volume is already being deleted
 	if zfsVolume.DeletionTimestamp != nil {
 		logger.V(1).Info("ZFSVolume is already being deleted, waiting for completion",
 			"deletionTimestamp", zfsVolume.DeletionTimestamp,
@@ -607,7 +566,6 @@ func (r *ZFSVolumeReconciler) deleteZFSVolume(ctx context.Context, zfsVolume *zf
 
 		for _, finalizer := range zfsVolume.Finalizers {
 			if finalizer == "zfs.openebs.io/finalizer" {
-				// Skip this finalizer for orphaned volumes
 				ignoredFinalizers = append(ignoredFinalizers, finalizer)
 				logger.V(1).Info("Ignoring zfs.openebs.io/finalizer for orphaned volume during deletion",
 					"finalizer", finalizer,
@@ -627,7 +585,6 @@ func (r *ZFSVolumeReconciler) deleteZFSVolume(ctx context.Context, zfsVolume *zf
 		}
 	}
 
-	// Implement retry logic with exponential backoff
 	var lastErr error
 	backoff := r.Config.RetryBackoffBase
 	maxBackoff := time.Minute * 5 // Cap backoff at 5 minutes
@@ -637,7 +594,6 @@ func (r *ZFSVolumeReconciler) deleteZFSVolume(ctx context.Context, zfsVolume *zf
 		attemptLogger := logger.WithValues("attempt", attempt+1, "maxAttempts", r.Config.MaxRetryAttempts+1)
 
 		if attempt > 0 {
-			// Enhanced retry logging - Requirement 4.4, 4.5
 			attemptLogger.Info("Retrying ZFSVolume deletion",
 				"backoffDuration", backoff,
 				"previousError", lastErr.Error(),
@@ -651,10 +607,8 @@ func (r *ZFSVolumeReconciler) deleteZFSVolume(ctx context.Context, zfsVolume *zf
 					"timeElapsed", time.Since(startTime))
 				return fmt.Errorf("context cancelled during retry: %w", ctx.Err())
 			case <-time.After(backoff):
-				// Continue with retry
 			}
 
-			// Exponential backoff with jitter and cap
 			backoff = time.Duration(float64(backoff) * 2.0)
 			if backoff > maxBackoff {
 				backoff = maxBackoff
@@ -663,7 +617,6 @@ func (r *ZFSVolumeReconciler) deleteZFSVolume(ctx context.Context, zfsVolume *zf
 
 		attemptLogger.V(1).Info("Attempting ZFSVolume deletion", "backoffUsed", backoff)
 
-		// Get the latest version of the resource to handle concurrent modifications
 		latestVolume := &zfsv1.ZFSVolume{}
 		if err := r.RateLimitedClient.Get(ctx, client.ObjectKeyFromObject(zfsVolume), latestVolume); err != nil {
 			if errors.IsNotFound(err) {
@@ -675,7 +628,6 @@ func (r *ZFSVolumeReconciler) deleteZFSVolume(ctx context.Context, zfsVolume *zf
 					"totalDuration", time.Since(startTime))
 				return nil
 			}
-			// Enhanced error logging - Requirement 4.5
 			attemptLogger.Error(err, "Failed to get latest ZFSVolume version",
 				"error", err.Error(),
 				"context", "resource refresh",
@@ -684,7 +636,6 @@ func (r *ZFSVolumeReconciler) deleteZFSVolume(ctx context.Context, zfsVolume *zf
 			continue
 		}
 
-		// Check if the volume is now being deleted by another process
 		if latestVolume.DeletionTimestamp != nil {
 			logger.Info("ZFSVolume is now being deleted by another process, waiting for completion",
 				"deletionTimestamp", latestVolume.DeletionTimestamp,
@@ -693,7 +644,6 @@ func (r *ZFSVolumeReconciler) deleteZFSVolume(ctx context.Context, zfsVolume *zf
 			return r.waitForDeletion(ctx, latestVolume)
 		}
 
-		// Check if finalizers were added since we last checked
 		if len(latestVolume.Finalizers) > 0 {
 			// Filter out zfs.openebs.io/finalizer for orphaned volumes (same logic as validation)
 			blockingFinalizers := []string{}
@@ -701,7 +651,6 @@ func (r *ZFSVolumeReconciler) deleteZFSVolume(ctx context.Context, zfsVolume *zf
 
 			for _, finalizer := range latestVolume.Finalizers {
 				if finalizer == "zfs.openebs.io/finalizer" {
-					// Skip this finalizer for orphaned volumes
 					ignoredFinalizers = append(ignoredFinalizers, finalizer)
 					attemptLogger.V(1).Info("Ignoring zfs.openebs.io/finalizer for orphaned volume during deletion",
 						"finalizer", finalizer,
@@ -754,9 +703,7 @@ func (r *ZFSVolumeReconciler) deleteZFSVolume(ctx context.Context, zfsVolume *zf
 				continue
 			}
 
-			// Check for transient errors that are worth retrying
 			if r.isTransientError(err) {
-				// Enhanced transient error logging - Requirement 4.5
 				attemptLogger.Info("Transient error during deletion, will retry",
 					"error", err.Error(),
 					"errorType", "transient",
@@ -766,7 +713,6 @@ func (r *ZFSVolumeReconciler) deleteZFSVolume(ctx context.Context, zfsVolume *zf
 				continue
 			}
 
-			// For permanent errors, don't retry - Enhanced error logging - Requirement 4.5
 			attemptLogger.Error(err, "Permanent error during deletion, not retrying",
 				"error", err.Error(),
 				"errorType", "permanent",
@@ -775,7 +721,6 @@ func (r *ZFSVolumeReconciler) deleteZFSVolume(ctx context.Context, zfsVolume *zf
 			return fmt.Errorf("permanent error during deletion: %w", err)
 		}
 
-		// Deletion request submitted successfully
 		attemptLogger.V(1).Info("ZFSVolume deletion request submitted successfully",
 			"action", "delete",
 			"status", "submitted",
@@ -789,7 +734,6 @@ func (r *ZFSVolumeReconciler) deleteZFSVolume(ctx context.Context, zfsVolume *zf
 			// Don't treat this as a failure - the deletion request was submitted
 		}
 
-		// Enhanced success logging - Requirement 4.4
 		logger.Info("Successfully deleted ZFSVolume",
 			"action", "delete",
 			"status", "success",
@@ -799,7 +743,6 @@ func (r *ZFSVolumeReconciler) deleteZFSVolume(ctx context.Context, zfsVolume *zf
 		return nil
 	}
 
-	// Enhanced failure logging - Requirement 4.4, 4.5
 	logger.Error(lastErr, "Failed to delete ZFSVolume after all retry attempts",
 		"action", "delete",
 		"status", "failed",
@@ -821,14 +764,12 @@ func (r *ZFSVolumeReconciler) waitForDeletion(ctx context.Context, zfsVolume *zf
 	waitTimeout := time.Minute * 2
 	checkInterval := time.Second * 2
 
-	// Enhanced wait startup logging - Requirement 4.4
 	logger.V(1).Info("Waiting for ZFSVolume deletion to complete",
 		"action", "wait",
 		"deletionTimestamp", zfsVolume.DeletionTimestamp,
 		"waitTimeout", waitTimeout,
 		"checkInterval", checkInterval)
 
-	// Create a timeout context for waiting
 	waitCtx, cancel := context.WithTimeout(ctx, waitTimeout)
 	defer cancel()
 
@@ -839,7 +780,6 @@ func (r *ZFSVolumeReconciler) waitForDeletion(ctx context.Context, zfsVolume *zf
 	for {
 		select {
 		case <-waitCtx.Done():
-			// Enhanced timeout logging - Requirement 4.5
 			logger.Error(waitCtx.Err(), "Timeout waiting for ZFSVolume deletion to complete",
 				"action", "wait",
 				"status", "timeout",
@@ -855,11 +795,9 @@ func (r *ZFSVolumeReconciler) waitForDeletion(ctx context.Context, zfsVolume *zf
 				"checkNumber", checkCount,
 				"timeElapsed", time.Since(startTime))
 
-			// Check if the volume still exists
 			currentVolume := &zfsv1.ZFSVolume{}
 			if err := r.RateLimitedClient.Get(waitCtx, client.ObjectKeyFromObject(zfsVolume), currentVolume); err != nil {
 				if errors.IsNotFound(err) {
-					// Enhanced success logging - Requirement 4.4
 					logger.V(1).Info("ZFSVolume deletion completed successfully",
 						"action", "wait",
 						"status", "success",
@@ -868,7 +806,6 @@ func (r *ZFSVolumeReconciler) waitForDeletion(ctx context.Context, zfsVolume *zf
 						"finalCheckDuration", time.Since(checkStartTime))
 					return nil
 				}
-				// Enhanced error logging - Requirement 4.5
 				logger.V(1).Info("Error checking ZFSVolume deletion status, continuing to wait",
 					"error", err.Error(),
 					"checkNumber", checkCount,
@@ -876,7 +813,6 @@ func (r *ZFSVolumeReconciler) waitForDeletion(ctx context.Context, zfsVolume *zf
 					"timeElapsed", time.Since(startTime))
 				// Continue waiting despite the error
 			} else {
-				// Volume still exists, log current state
 				logger.V(1).Info("ZFSVolume still exists, continuing to wait",
 					"checkNumber", checkCount,
 					"currentDeletionTimestamp", currentVolume.DeletionTimestamp,
@@ -901,7 +837,6 @@ func (r *ZFSVolumeReconciler) ExecuteCleanup(ctx context.Context) (*ReconcileRes
 	logger := r.Logger.WithName("cleanup-execution")
 	logger.Info("Starting one-time cleanup execution")
 
-	// Populate cache for efficient lookups in cronjob mode
 	logger.V(1).Info("Populating PV/PVC cache for cronjob execution")
 	if err := r.VolumeChecker.PopulateCache(ctx); err != nil {
 		logger.Error(err, "Failed to populate cache, falling back to direct API calls")

@@ -180,7 +180,6 @@ func (vc *VolumeChecker) ValidateForAction(ctx context.Context, zfsVol *zfsv1.ZF
 	logger := vc.logger.WithValues("zfsvolume", zfsVol.Name, "namespace", zfsVol.Namespace, "validationID", time.Now().UnixNano())
 	logger.V(1).Info("Starting safety validation for ZFSVolume action", "volumeName", zfsVol.Name, "namespace", zfsVol.Namespace, "createdAt", zfsVol.CreationTimestamp, "age", time.Since(zfsVol.CreationTimestamp.Time).String(), "finalizers", zfsVol.Finalizers, "annotations", zfsVol.Annotations, "deletionTimestamp", zfsVol.DeletionTimestamp)
 
-	// Orphan check (internal, not exposed)
 	start := time.Now()
 	pv, _, err := vc.findRelatedPV(ctx, zfsVol)
 	if err != nil {
@@ -315,7 +314,6 @@ func (vc *VolumeChecker) LogDeletionAction(zfsVol *zfsv1.ZFSVolume, validation *
 		"namespace", zfsVol.Namespace,
 		"actionID", time.Now().UnixNano())
 
-	// Common volume information for all log entries
 	volumeInfo := map[string]interface{}{
 		"volumeName":      zfsVol.Name,
 		"namespace":       zfsVol.Namespace,
@@ -451,13 +449,11 @@ func (vc *VolumeChecker) FindRelatedPVC(ctx context.Context, pv *corev1.Persiste
 		"pv", pv.Name,
 		"pvcSearchID", time.Now().UnixNano())
 
-	// Enhanced search startup logging - Requirement 4.2
 	logger.V(1).Info("Starting search for related PersistentVolumeClaim",
 		"pvName", pv.Name,
 		"pvPhase", pv.Status.Phase,
 		"searchMethod", "claimRef reference")
 
-	// Check if PV has a claimRef
 	if pv.Spec.ClaimRef == nil {
 		logger.V(1).Info("PV has no claimRef, no related PVC",
 			"pvName", pv.Name,
@@ -468,7 +464,6 @@ func (vc *VolumeChecker) FindRelatedPVC(ctx context.Context, pv *corev1.Persiste
 	}
 
 	claimRef := pv.Spec.ClaimRef
-	// Enhanced claimRef found logging - Requirement 4.2
 	logger.V(1).Info("PV has claimRef, searching for PVC",
 		"pvName", pv.Name,
 		"pvcName", claimRef.Name,
@@ -476,7 +471,6 @@ func (vc *VolumeChecker) FindRelatedPVC(ctx context.Context, pv *corev1.Persiste
 		"claimRefUID", claimRef.UID,
 		"claimRefResourceVersion", claimRef.ResourceVersion)
 
-	// Try to get the PVC
 	pvc := &corev1.PersistentVolumeClaim{}
 	pvcKey := types.NamespacedName{
 		Name:      claimRef.Name,
@@ -506,7 +500,6 @@ func (vc *VolumeChecker) FindRelatedPVC(ctx context.Context, pv *corev1.Persiste
 		return nil, fmt.Errorf("failed to get PVC %s/%s: %w", claimRef.Namespace, claimRef.Name, err)
 	}
 
-	// Enhanced PVC found logging - Requirement 4.2
 	logger.V(1).Info("Found related PVC",
 		"pvName", pv.Name,
 		"pvcName", pvc.Name,
