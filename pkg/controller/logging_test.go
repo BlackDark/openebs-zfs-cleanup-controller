@@ -53,7 +53,7 @@ func (lc *LogCapture) GetLogger() logr.Logger {
 	return lc.logger
 }
 
-// TestStartupLogging tests requirement 4.1 - startup configuration and version information
+// TestStartupLogging tests startup configuration and version information
 func TestStartupLogging(t *testing.T) {
 	logCapture := NewLogCapture()
 
@@ -99,7 +99,7 @@ func TestStartupLogging(t *testing.T) {
 	assert.Contains(t, logs, "retryBackoffBase")
 }
 
-// TestVolumeProcessingLogging tests requirement 4.2 - logging number of volumes being processed
+// TestVolumeProcessingLogging tests logging number of volumes being processed
 func TestVolumeProcessingLogging(t *testing.T) {
 	logCapture := NewLogCapture()
 
@@ -157,7 +157,7 @@ func TestVolumeProcessingLogging(t *testing.T) {
 	assert.Contains(t, logs, "totalProcessed")
 }
 
-// TestOrphanedVolumeLogging tests requirement 4.3 - detailed logging for orphaned volumes
+// TestOrphanedVolumeLogging tests detailed logging for orphaned volumes
 func TestOrphanedVolumeLogging(t *testing.T) {
 	logCapture := NewLogCapture()
 
@@ -198,7 +198,7 @@ func TestOrphanedVolumeLogging(t *testing.T) {
 	assert.Contains(t, logs, "checkDuration")
 }
 
-// TestDeletionLogging tests requirement 4.4 - logging successful and failed deletion attempts
+// TestDeletionLogging tests logging successful and failed deletion attempts
 func TestDeletionLogging(t *testing.T) {
 	logCapture := NewLogCapture()
 
@@ -252,7 +252,7 @@ func TestDeletionLogging(t *testing.T) {
 	assert.Contains(t, logs, "status")
 }
 
-// TestErrorLogging tests requirement 4.5 - detailed error information with context
+// TestErrorLogging tests detailed error information with context
 func TestErrorLogging(t *testing.T) {
 	logCapture := NewLogCapture()
 
@@ -296,7 +296,7 @@ func TestErrorLogging(t *testing.T) {
 	assert.Contains(t, logs, "ZFSVolume not found, likely deleted")
 }
 
-// TestDryRunLogging tests requirement 4.6 - clear dry-run action indicators
+// TestDryRunLogging tests clear dry-run action indicators
 func TestDryRunLogging(t *testing.T) {
 	logCapture := NewLogCapture()
 
