@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -27,6 +28,9 @@ func TestApplyLogFormat(t *testing.T) {
 
 		if isJSON := strings.HasPrefix(out.String(), "{"); isJSON != wantJSON {
 			t.Errorf("LOG_FORMAT=%s: got %q", format, out.String())
+		}
+		if !regexp.MustCompile(`\d{4}-\d{2}-\d{2}T`).MatchString(out.String()) {
+			t.Errorf("LOG_FORMAT=%s: timestamp must stay readable, got %q", format, out.String())
 		}
 	}
 }

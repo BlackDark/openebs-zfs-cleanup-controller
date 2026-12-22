@@ -15,6 +15,7 @@ import (
 	clientpkg "github.com/blackdark/openebs-zfsvolume-cleanup-controller/pkg/client"
 	"github.com/blackdark/openebs-zfsvolume-cleanup-controller/pkg/config"
 	"github.com/blackdark/openebs-zfsvolume-cleanup-controller/pkg/controller"
+	uberzap "go.uber.org/zap"
 	zapcore "go.uber.org/zap/zapcore"
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
@@ -45,6 +46,7 @@ func main() {
 	var mode string
 	var metricsAddr string
 	var enableLeaderElection bool
+	var leaderElectionNamespace string
 	var probeAddr string
 	var showVersion bool
 	var gracefulShutdownTimeout string
@@ -61,6 +63,8 @@ func main() {
 	flag.BoolVar(&enableLeaderElection, "leader-elect", false,
 		"Enable leader election for controller manager. "+
 			"Enabling this will ensure there is only one active controller manager.")
+	flag.StringVar(&leaderElectionNamespace, "leader-election-namespace", "",
+		"Namespace of the leader election lease. Required out of cluster, detected in cluster.")
 	flag.StringVar(&gracefulShutdownTimeout, "graceful-shutdown-timeout", "30s", "Maximum time to wait for graceful shutdown")
 
 	// Cronjob mode flags
@@ -156,7 +160,8 @@ func main() {
 		runCronJob(cfg, version, timeout)
 	} else {
 		runController(cfg, version, bindAddress(metricsAddr, cfg.MetricsPort), bindAddress(probeAddr, cfg.ProbePort),
-			enableLeaderElection || cfg.EnableLeaderElection, gracefulShutdownTimeout)
+			enableLeaderElection || cfg.EnableLeaderElection,
+			leaderElectionNamespace, gracefulShutdownTimeout)
 	}
 }
 
@@ -173,11 +178,17 @@ func applyLogFormat(opts *zap.Options, format string) {
 	if opts.NewEncoder != nil {
 		return
 	}
-	if strings.EqualFold(format, "text") {
-		zap.ConsoleEncoder()(opts)
-		return
+	// NewEncoder, not Encoder: only then do the RFC3339 default and --zap-time-encoding apply.
+	opts.NewEncoder = func(options ...zap.EncoderConfigOption) zapcore.Encoder {
+		config, build := uberzap.NewProductionEncoderConfig(), zapcore.NewJSONEncoder
+		if strings.EqualFold(format, "text") {
+			config, build = uberzap.NewDevelopmentEncoderConfig(), zapcore.NewConsoleEncoder
+		}
+		for _, option := range options {
+			option(&config)
+		}
+		return build(config)
 	}
-	zap.JSONEncoder()(opts)
 }
 
 func runCronJob(cfg *config.Config, version, timeout string) {
@@ -279,7 +290,8 @@ func runCronJob(cfg *config.Config, version, timeout string) {
 	setupLog.Info("cleanup completed successfully", "exitCode", 0)
 }
 
-func runController(cfg *config.Config, version, metricsAddr, probeAddr string, enableLeaderElection bool, gracefulShutdownTimeout string) {
+func runController(cfg *config.Config, version, metricsAddr, probeAddr string, enableLeaderElection bool,
+	leaderElectionNamespace, gracefulShutdownTimeout string) {
 	// Parse graceful shutdown timeout
 	shutdownTimeout, err := time.ParseDuration(gracefulShutdownTimeout)
 	if err != nil {
@@ -301,6 +313,7 @@ func runController(cfg *config.Config, version, metricsAddr, probeAddr string, e
 		HealthProbeBindAddress:        probeAddr,
 		LeaderElection:                enableLeaderElection,
 		LeaderElectionID:              "zfsvolume-cleanup-controller",
+		LeaderElectionNamespace:       leaderElectionNamespace,
 		GracefulShutdownTimeout:       &shutdownTimeout,
 		LeaderElectionReleaseOnCancel: true,
 	})
