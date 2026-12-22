@@ -55,6 +55,10 @@ func (e ValidationError) Error() string {
 
 // LoadConfig loads configuration from environment variables with defaults and validation
 func LoadConfig() (*Config, error) {
+	if err := checkParsable(); err != nil {
+		return nil, err
+	}
+
 	config := &Config{
 		DryRun:                  getBoolEnv("DRY_RUN", false),
 		CronJobMode:             getBoolEnv("CRONJOB_MODE", false),
@@ -297,6 +301,44 @@ func getFloat64Env(key string, defaultValue float64) float64 {
 		}
 	}
 	return defaultValue
+}
+
+// checkParsable rejects values the get*Env helpers would replace with their
+// default, which for DRY_RUN means deleting.
+func checkParsable() error {
+	parsers := []struct {
+		keys  []string
+		parse func(string) error
+	}{
+		{[]string{"DRY_RUN", "CRONJOB_MODE", "ENABLE_LEADER_ELECTION"}, func(v string) error {
+			_, err := strconv.ParseBool(v)
+			return err
+		}},
+		{[]string{"RECONCILE_INTERVAL", "RETRY_BACKOFF_BASE", "RECONCILE_TIMEOUT", "LIST_OPERATION_TIMEOUT"}, func(v string) error {
+			_, err := time.ParseDuration(v)
+			return err
+		}},
+		{[]string{"MAX_CONCURRENT_RECONCILES", "MAX_RETRY_ATTEMPTS", "API_BURST", "METRICS_PORT", "PROBE_PORT"}, func(v string) error {
+			_, err := strconv.Atoi(v)
+			return err
+		}},
+		{[]string{"API_RATE_LIMIT"}, func(v string) error {
+			_, err := strconv.ParseFloat(v, 64)
+			return err
+		}},
+	}
+	for _, p := range parsers {
+		for _, key := range p.keys {
+			value := os.Getenv(key)
+			if value == "" {
+				continue
+			}
+			if err := p.parse(value); err != nil {
+				return ValidationError{Field: key, Value: value, Message: err.Error()}
+			}
+		}
+	}
+	return nil
 }
 
 // contains checks if a slice contains a specific string

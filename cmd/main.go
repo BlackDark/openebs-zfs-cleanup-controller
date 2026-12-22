@@ -91,7 +91,8 @@ func main() {
 	// Load configuration from environment variables
 	cfg, err := config.LoadConfig()
 	if err != nil {
-		setupLog.Error(err, "failed to load configuration, exiting main()")
+		// The logger is only set up from this configuration, so setupLog would drop the message.
+		fmt.Fprintln(os.Stderr, "failed to load configuration:", err)
 		os.Exit(1)
 	}
 

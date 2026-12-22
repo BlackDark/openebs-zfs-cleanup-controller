@@ -2,6 +2,7 @@ package config
 
 import (
 	"os"
+	"strings"
 	"testing"
 	"time"
 )
@@ -550,5 +551,24 @@ func TestLoadConfigRejectsInvalidLabelSelector(t *testing.T) {
 
 	if _, err := LoadConfig(); err == nil {
 		t.Fatal("expected an error: an unusable selector must not widen the scan to every ZFSVolume")
+	}
+}
+
+func TestLoadConfigRejectsUnparsableValues(t *testing.T) {
+	for key, value := range map[string]string{
+		"DRY_RUN":            "yes",
+		"RECONCILE_INTERVAL": "10",
+		"METRICS_PORT":       "abc",
+		"API_RATE_LIMIT":     "fast",
+	} {
+		t.Run(key, func(t *testing.T) {
+			t.Setenv(key, value)
+
+			_, err := LoadConfig()
+
+			if err == nil || !strings.Contains(err.Error(), key) {
+				t.Fatalf("%s=%s: got error %v, want one naming the variable", key, value, err)
+			}
+		})
 	}
 }
