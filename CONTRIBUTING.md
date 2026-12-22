@@ -8,6 +8,8 @@ release-please keeps a release PR with the next version and changelog. Merging i
 
 The release PR starts no CI by itself: close and reopen it. To publish an existing tag again, run `Docker Builds` or `Release Charts` with that `tag`.
 
+If publishing fails, use **Re-run failed jobs**, or run `Docker Builds` and `Release Charts` from `main` with the tag. **Re-run all jobs** publishes nothing, because the release already exists.
+
 ## Build and run
 
 
