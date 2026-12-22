@@ -110,13 +110,17 @@ docker-push: ## Push docker image with the manager.
 
 ##@ Deployment
 
+# The CronJob (deploy/cronjob.yaml) is the alternative to the Deployment and is applied by hand.
+# Never apply config/: it holds the test copy of the ZFSVolume CRD, which OpenEBS owns.
+DEPLOY_MANIFESTS = -f deploy/rbac.yaml -f deploy/configmap.yaml -f deploy/deployment.yaml
+
 .PHONY: deploy
 deploy: ## Deploy controller to the K8s cluster specified in ~/.kube/config.
-	kubectl apply -f config/
+	kubectl apply $(DEPLOY_MANIFESTS)
 
 .PHONY: undeploy
 undeploy: ## Undeploy controller from the K8s cluster specified in ~/.kube/config.
-	kubectl delete -f config/
+	kubectl delete --ignore-not-found $(DEPLOY_MANIFESTS)
 
 golangcilint-docker-lint: ## Run linters in the Docker container.
 	docker run --rm -t -v $(shell pwd):/app -w /app \
