@@ -19,12 +19,13 @@ invalid configuration for RECONCILE_INTERVAL=0s: must be greater than 0
 | `LIST_OPERATION_TIMEOUT` | `2m` | At least `10s` |
 | `NAMESPACE_FILTER` | empty | One namespace; empty means all |
 | `LABEL_SELECTOR` | empty | Label selector for ZFSVolumes |
-| `PV_LABEL_SELECTOR` | empty | Label selector for PersistentVolumes |
-| `METRICS_PORT` | `8080` | Prometheus metrics |
-| `PROBE_PORT` | `8081` | Health probes |
-| `ENABLE_LEADER_ELECTION` | `false` | Leader election |
+| `METRICS_PORT` | `8080` | Prometheus metrics, controller mode; `--metrics-bind-address` wins |
+| `PROBE_PORT` | `8081` | Health probes, controller mode; `--health-probe-bind-address` wins |
+| `ENABLE_LEADER_ELECTION` | `false` | Leader election, controller mode; same as `--leader-elect` |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
 | `LOG_FORMAT` | `json` | `json` or `text` |
+
+The chart sets these from its `config` values. With the plain manifests, a changed port also needs the ports and probes in `deploy/deployment.yaml` changed. Outside a cluster, leader election needs `--leader-election-namespace`.
 
 ## Modes
 

@@ -29,11 +29,16 @@ Needs a cluster with the OpenEBS ZFS CSI driver.
 
 ```bash
 git clone https://github.com/BlackDark/openebs-zfs-cleanup-controller && cd openebs-zfs-cleanup-controller
-helm install zfs-cleanup ./charts/openebs-zfs-cleanup-controller --namespace openebs
+helm install zfs-cleanup ./charts/openebs-zfs-cleanup-controller --namespace openebs --create-namespace
 ```
 
 > [!NOTE]
-> The chart starts in dry-run mode. Check the logs, then set `--set config.dryRun=false` to delete.
+> The chart starts in dry-run mode. Check the logs, then enable deletion and restart the controller:
+>
+> ```bash
+> helm upgrade zfs-cleanup ./charts/openebs-zfs-cleanup-controller -n openebs --set config.dryRun=false
+> kubectl rollout restart -n openebs deployment/zfs-cleanup-openebs-zfs-cleanup-controller
+> ```
 
 Plain manifests are in [deploy/](deploy). Images: `ghcr.io/blackdark/openebs-zfs-cleanup-controller` and `blackdark93/openebs-zfs-cleanup-controller`.
 
@@ -41,7 +46,8 @@ Plain manifests are in [deploy/](deploy). Images: `ghcr.io/blackdark/openebs-zfs
 
 ### Cleanup
 
-- **Orphan detection** by missing PersistentVolume and claim.
+- **Orphan detection**: no PersistentVolume, or a PersistentVolume without a claim unless its reclaim policy is `Retain`.
+- **Safety checks**: volumes younger than 5 minutes or annotated `zfs.openebs.io/preserve: "true"` are kept.
 - **Filters** by namespace and label selectors.
 - **Limits** on API rate, concurrency, retries and timeouts.
 
