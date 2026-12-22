@@ -23,6 +23,27 @@ entries:
     - https://github.com/BlackDark/openebs-zfs-cleanup-controller/releases/download/openebs-zfs-cleanup-controller-1.0.0/openebs-zfs-cleanup-controller-1.0.0.tgz
     version: 1.0.0
   - apiVersion: v2
+    appVersion: 0.1.6
+    created: "2026-12-22T22:18:42.473269745Z"
+    description: A Helm chart for OpenEBS ZFS Volume Cleanup Controller
+    digest: 442e5e0c050993a35c61f44dfe8f6e946b65528f1f99f8a3a7da5fd6ebc8625d
+    home: https://github.com/BlackDark/openebs-zfs-cleanup-controller
+    keywords:
+    - openebs
+    - zfs
+    - cleanup
+    - garbage-collection
+    - kubernetes
+    maintainers:
+    - name: BlackDark
+    name: openebs-zfs-cleanup-controller
+    sources:
+    - https://github.com/BlackDark/openebs-zfs-cleanup-controller
+    type: application
+    urls:
+    - https://github.com/BlackDark/openebs-zfs-cleanup-controller/releases/download/openebs-zfs-cleanup-controller-0.1.6/openebs-zfs-cleanup-controller-0.1.6.tgz
+    version: 0.1.6
+  - apiVersion: v2
     appVersion: 0.1.5
     created: "2026-07-20T11:49:11.471466003Z"
     description: A Helm chart for OpenEBS ZFS Volume Cleanup Controller
@@ -54,4 +75,4 @@ entries:
     urls:
     - https://github.com/BlackDark/openebs-zfs-cleanup-controller/releases/download/openebs-zfs-cleanup-controller2-0.1.0/openebs-zfs-cleanup-controller2-0.1.0.tgz
     version: 0.1.0
-generated: "2026-07-20T11:49:11.471474819Z"
+generated: "2026-12-22T22:18:42.473289694Z"
