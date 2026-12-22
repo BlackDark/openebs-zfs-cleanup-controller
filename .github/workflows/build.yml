@@ -1,18 +1,30 @@
 name: Docker Builds
 
 on:
-  workflow_dispatch:
   push:
     branches:
       - "main"
-    tags:
-      - "v*.*.*"
     paths-ignore:
       - "docs/**"
       - "**/*.md"
       - ".github/**"
       - ".vscode/**"
       - "examples/**"
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+    secrets:
+      DOCKER_USERNAME:
+        required: true
+      DOCKER_PASSWORD:
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -30,6 +42,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.tag }}
           persist-credentials: false
 
       # Set up Go
@@ -54,10 +67,10 @@ jobs:
       # Build binaries for multiple architectures
       - name: Build cross-platform binaries
         env:
-          VERSION: ${{ github.ref_name }}
-          COMMIT: ${{ github.sha }}
+          VERSION: ${{ inputs.tag || github.ref_name }}
           COMMIT_DATE: ${{ github.event.head_commit.timestamp }}
         run: |
+          COMMIT="$(git rev-parse HEAD)"
           make build-cross-versioned \
             VERSION="$VERSION" \
             COMMIT="$COMMIT" \
@@ -73,15 +86,15 @@ jobs:
         id: set_platforms
         env:
           EVENT_NAME: ${{ github.event_name }}
-          GIT_REF: ${{ github.ref }}
+          RELEASE_TAG: ${{ inputs.tag }}
         run: |
-          if [[ "$EVENT_NAME" == 'workflow_dispatch' ]]; then
+          if [[ "$EVENT_NAME" == 'workflow_dispatch' && -z "$RELEASE_TAG" ]]; then
             echo "MANUAL_RUN=true" >> "$GITHUB_OUTPUT"
           else
             echo "MANUAL_RUN=false" >> "$GITHUB_OUTPUT"
           fi
 
-          if [[ "$EVENT_NAME" == 'workflow_dispatch' || "$GIT_REF" == refs/tags/* ]]; then
+          if [[ "$EVENT_NAME" == 'workflow_dispatch' || -n "$RELEASE_TAG" ]]; then
             echo "platforms=linux/amd64,linux/arm64" >> "$GITHUB_OUTPUT"
             echo "push=true" >> "$GITHUB_OUTPUT"
           else
@@ -119,10 +132,10 @@ jobs:
           tags: |
             type=ref,event=branch,prefix=dev-,enable=${{ steps.set_platforms.outputs.MANUAL_RUN == 'true' }}
             type=schedule,enable=${{ steps.set_platforms.outputs.MANUAL_RUN == 'false' }}
-            type=ref,event=branch,enable=${{ steps.set_platforms.outputs.MANUAL_RUN == 'false' }}
-            type=semver,pattern={{version}},enable=${{ steps.set_platforms.outputs.MANUAL_RUN == 'false' }}
-            type=semver,pattern={{major}}.{{minor}},enable=${{ steps.set_platforms.outputs.MANUAL_RUN == 'false' }}
-            type=semver,pattern={{major}},enable=${{ steps.set_platforms.outputs.MANUAL_RUN == 'false' }}
+            type=ref,event=branch,enable=${{ steps.set_platforms.outputs.MANUAL_RUN == 'false' && !inputs.tag }}
+            type=semver,pattern={{version}},value=${{ inputs.tag }},enable=${{ steps.set_platforms.outputs.MANUAL_RUN == 'false' }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ inputs.tag }},enable=${{ steps.set_platforms.outputs.MANUAL_RUN == 'false' }}
+            type=semver,pattern={{major}},value=${{ inputs.tag }},enable=${{ steps.set_platforms.outputs.MANUAL_RUN == 'false' }}
 
       - name: Build and push OpenEBS ZFS Cleanup Controller
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0

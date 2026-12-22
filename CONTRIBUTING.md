@@ -2,6 +2,12 @@
 
 Needs Go (version in `mise.toml`) and Docker. `mise run check` runs format, vet, lint, tests and Helm lint.
 
+## Releasing
+
+release-please keeps a release PR with the next version and changelog. Merging it tags `vX.Y.Z`, pushes the image to GHCR and Docker Hub, and releases the Helm chart. Chart and app share one version.
+
+The release PR starts no CI by itself: close and reopen it. To publish an existing tag again, run `Docker Builds` or `Release Charts` with that `tag`.
+
 ## Build and run
 
 
