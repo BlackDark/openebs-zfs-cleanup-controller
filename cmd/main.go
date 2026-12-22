@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -21,6 +22,7 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
+	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 )
 
 var (
@@ -52,8 +54,10 @@ func main() {
 	flag.StringVar(&mode, "mode", "controller", "Mode to run in: 'controller' for long-running service, 'cronjob' for one-time execution")
 
 	// Controller mode flags
-	flag.StringVar(&metricsAddr, "metrics-bind-address", ":8080", "The address the metric endpoint binds to.")
-	flag.StringVar(&probeAddr, "health-probe-bind-address", ":8081", "The address the probe endpoint binds to.")
+	flag.StringVar(&metricsAddr, "metrics-bind-address", "",
+		"The address the metric endpoint binds to. Defaults to :METRICS_PORT.")
+	flag.StringVar(&probeAddr, "health-probe-bind-address", "",
+		"The address the probe endpoint binds to. Defaults to :PROBE_PORT.")
 	flag.BoolVar(&enableLeaderElection, "leader-elect", false,
 		"Enable leader election for controller manager. "+
 			"Enabling this will ensure there is only one active controller manager.")
@@ -122,6 +126,7 @@ func main() {
 		opts.Level = zapcore.InfoLevel
 	}
 
+	applyLogFormat(&opts, cfg.LogFormat)
 	ctrl.SetLogger(zap.New(zap.UseFlagOptions(&opts)))
 
 	// Set mode-specific configuration
@@ -151,8 +156,29 @@ func main() {
 	if mode == "cronjob" {
 		runCronJob(cfg, version, timeout)
 	} else {
-		runController(cfg, version, metricsAddr, probeAddr, enableLeaderElection, gracefulShutdownTimeout)
+		runController(cfg, version, bindAddress(metricsAddr, cfg.MetricsPort), bindAddress(probeAddr, cfg.ProbePort),
+			enableLeaderElection || cfg.EnableLeaderElection, gracefulShutdownTimeout)
 	}
+}
+
+// bindAddress prefers the command line flag over the port from the environment
+func bindAddress(flagValue string, port int) string {
+	if flagValue != "" {
+		return flagValue
+	}
+	return fmt.Sprintf(":%d", port)
+}
+
+// applyLogFormat sets the encoder from LOG_FORMAT unless --zap-encoder chose one
+func applyLogFormat(opts *zap.Options, format string) {
+	if opts.NewEncoder != nil {
+		return
+	}
+	if strings.EqualFold(format, "text") {
+		zap.ConsoleEncoder()(opts)
+		return
+	}
+	zap.JSONEncoder()(opts)
 }
 
 func runCronJob(cfg *config.Config, version, timeout string) {
@@ -272,10 +298,10 @@ func runController(cfg *config.Config, version, metricsAddr, probeAddr string, e
 	// Create controller manager with configurable reconcile intervals
 	mgr, err := ctrl.NewManager(ctrl.GetConfigOrDie(), ctrl.Options{
 		Scheme:                        scheme,
+		Metrics:                       metricsserver.Options{BindAddress: metricsAddr},
 		HealthProbeBindAddress:        probeAddr,
 		LeaderElection:                enableLeaderElection,
 		LeaderElectionID:              "zfsvolume-cleanup-controller",
-		LeaderElectionNamespace:       "openebs",
 		GracefulShutdownTimeout:       &shutdownTimeout,
 		LeaderElectionReleaseOnCancel: true,
 	})

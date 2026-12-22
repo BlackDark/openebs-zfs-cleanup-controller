@@ -33,3 +33,28 @@ subjects:
     name: openebs-zfs-cleanup-controller
     # change if above changed
     namespace: default
+---
+# Only used with ENABLE_LEADER_ELECTION; the namespace must be the controller's
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: openebs-zfs-cleanup-controller-leader-election
+  namespace: default
+rules:
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    verbs: ["get", "create", "update"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: openebs-zfs-cleanup-controller-leader-election
+  namespace: default
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: openebs-zfs-cleanup-controller-leader-election
+subjects:
+  - kind: ServiceAccount
+    name: openebs-zfs-cleanup-controller
+    namespace: default
