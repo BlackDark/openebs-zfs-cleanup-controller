@@ -13,6 +13,7 @@ data:
   # MAX_RETRY_ATTEMPTS: "3"
   # API_RATE_LIMIT: "10.0"
   # API_BURST: "15"
+  # A changed port also needs the ports and probes in deployment.yaml changed
   # METRICS_PORT: "8080"
   # PROBE_PORT: "8081"
   # ENABLE_LEADER_ELECTION: "false"

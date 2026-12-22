@@ -82,14 +82,14 @@ resources:
 livenessProbe:
   httpGet:
     path: /healthz
-    port: 8081
+    port: health
   initialDelaySeconds: 5
   periodSeconds: 10
 
 readinessProbe:
   httpGet:
     path: /readyz
-    port: 8081
+    port: health
   initialDelaySeconds: 5
   periodSeconds: 10
 
