@@ -3,6 +3,25 @@
 All notable changes to this project will be documented in this file.
 
 
+## [0.1.6](https://github.com/BlackDark/openebs-zfs-cleanup-controller/compare/v0.1.5...v0.1.6) (2026-12-22)
+
+
+### Bug Fixes
+
+* apply the port, leader election and log format settings ([#83](https://github.com/BlackDark/openebs-zfs-cleanup-controller/issues/83)) ([688a166](https://github.com/BlackDark/openebs-zfs-cleanup-controller/commit/688a16625aefc29ebcf22c457ff5f3085350f47f))
+* **deps:** update all go updates (without major) ([5ff6a68](https://github.com/BlackDark/openebs-zfs-cleanup-controller/commit/5ff6a681d3e02006e0bcea36f1e0cd0efd3ea9cb))
+* **deps:** update all go updates (without major) ([dd87e11](https://github.com/BlackDark/openebs-zfs-cleanup-controller/commit/dd87e110e2304805c5c4fb0dc1c72997b858eb83))
+* **deps:** update all go updates (without major) ([#27](https://github.com/BlackDark/openebs-zfs-cleanup-controller/issues/27)) ([6f1cd60](https://github.com/BlackDark/openebs-zfs-cleanup-controller/commit/6f1cd60aabc1662c3dc1f5374a264b49ea8824e1))
+* **deps:** update all go updates (without major) ([#31](https://github.com/BlackDark/openebs-zfs-cleanup-controller/issues/31)) ([df17a45](https://github.com/BlackDark/openebs-zfs-cleanup-controller/commit/df17a451896e2e7eb5d05a21ace7f375c0e99a9e))
+* **deps:** update kubernetes monorepo to v0.37.3 ([35bc9ff](https://github.com/BlackDark/openebs-zfs-cleanup-controller/commit/35bc9ff17e5066b772d3fefa4b0990bc9c15efd4))
+* **deps:** update kubernetes monorepo to v0.37.3 ([5de58ea](https://github.com/BlackDark/openebs-zfs-cleanup-controller/commit/5de58ea9ca7969124c8cd6d6f89802343bd15b15))
+* **deps:** update kubernetes monorepo to v0.37.4 ([7049d8d](https://github.com/BlackDark/openebs-zfs-cleanup-controller/commit/7049d8d2de935377efdb639cf3ab390f908b13f6))
+* **deps:** update kubernetes monorepo to v0.37.4 ([f509743](https://github.com/BlackDark/openebs-zfs-cleanup-controller/commit/f50974342d8984abdb422c753b5d468d30659a4e))
+* **deps:** update module sigs.k8s.io/controller-runtime to v0.25.3 ([b9ba4fb](https://github.com/BlackDark/openebs-zfs-cleanup-controller/commit/b9ba4fb20e0ab1718764770af3c214b6530068d0))
+* **deps:** update module sigs.k8s.io/controller-runtime to v0.25.3 ([1435e39](https://github.com/BlackDark/openebs-zfs-cleanup-controller/commit/1435e39fc1044ada54d043170632bb49d5e8d1ca))
+* keep the cleanup inside the configured filters ([#82](https://github.com/BlackDark/openebs-zfs-cleanup-controller/issues/82)) ([e844ad0](https://github.com/BlackDark/openebs-zfs-cleanup-controller/commit/e844ad055436a829dd1b5562e246592f009741d5))
+* stop on unparsable configuration and say why ([#85](https://github.com/BlackDark/openebs-zfs-cleanup-controller/issues/85)) ([7d977cc](https://github.com/BlackDark/openebs-zfs-cleanup-controller/commit/7d977cccdc113803845d27ba8cf01adb9b177deb))
+
 ## [0.1.5](https://github.com/BlackDark/openebs-zfs-cleanup-controller/compare/v0.1.4...v0.1.5) (2026-07-20)
 
 ### Bug Fixes
