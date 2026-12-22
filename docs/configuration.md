@@ -1,14 +1,13 @@
 # Configuration
 
-The controller is configured through environment variables. Invalid values stop it at startup, for example:
+The controller is configured through environment variables. Out-of-range values make it exit with code 1 at startup, currently without a log message. Values that cannot be parsed are ignored and the default applies: use `true` or `false` for `DRY_RUN`, because `DRY_RUN=yes` falls back to `false` and enables deletion.
 
-```
-invalid configuration for RECONCILE_INTERVAL=0s: must be greater than 0
-```
+> [!IMPORTANT]
+> Releases up to 0.1.5 ignore `NAMESPACE_FILTER` and `LABEL_SELECTOR` in controller mode, and ignore the port, leader election and log format variables.
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `DRY_RUN` | `false` (Helm chart: `true`) | Log only, delete nothing |
+| `DRY_RUN` | `false` (Helm chart and `deploy/`: `true`) | Log only, delete nothing |
 | `RECONCILE_INTERVAL` | `1h` | Interval in controller mode, at least `1s` |
 | `MAX_CONCURRENT_RECONCILES` | `1` | 1 to 100 |
 | `RETRY_BACKOFF_BASE` | `1s` | At least `100ms` |
@@ -25,7 +24,7 @@ invalid configuration for RECONCILE_INTERVAL=0s: must be greater than 0
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
 | `LOG_FORMAT` | `json` | `json` or `text` |
 
-The chart sets these from its `config` values. With the plain manifests, a changed port also needs the ports and probes in `deploy/deployment.yaml` changed. Outside a cluster, leader election needs `--leader-election-namespace`.
+The chart sets these from its `config` values, except `RECONCILE_TIMEOUT` and `LIST_OPERATION_TIMEOUT`, which it does not expose. With the plain manifests, a changed port also needs the ports and probes in `deploy/deployment.yaml` changed. Outside a cluster, leader election needs `--leader-election-namespace`.
 
 ## Modes
 
@@ -39,10 +38,10 @@ One binary and image serve both:
 ## Troubleshooting
 
 - **❌ Controller fails to start:**
-	- 📋 Check logs for configuration validation errors.
-	- ✅ Ensure all required environment variables are set and valid.
+	- ✅ Check that the variables you set are within the limits above.
 - **🔍 No orphaned volumes detected:**
-	- 🔍 Verify that ZFSVolume, PV, and PVC resources exist and are not associated.
+	- 🔍 A volume is orphaned when it has no PV, or its PV has no PVC and the reclaim policy is not `Retain`.
+	- 🛡️ Volumes younger than 5 minutes, annotated `zfs.openebs.io/preserve: "true"`, or with other finalizers than `zfs.openebs.io/finalizer` are kept.
 	- 🏷️ Check label and namespace filters.
 - **🔐 Permission errors:**
 	- 🔐 Ensure RBAC roles and ServiceAccount are correctly configured.
@@ -50,4 +49,4 @@ One binary and image serve both:
 - **⚡ API rate limiting:**
 	- ⚙️ Adjust `API_RATE_LIMIT` and `API_BURST` settings if you see throttling errors.
 - **📊 Metrics not exposed:**
-	- 🔌 Confirm `METRICS_PORT` is set and port is open in your deployment.
+	- 🔌 Metrics are served in controller mode only, on `METRICS_PORT` (default 8080). Check that the port is open in your deployment.
