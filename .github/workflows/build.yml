@@ -33,26 +33,22 @@ permissions:
 env:
   IMAGE_NAME: openebs-zfs-cleanup-controller
 
-# A workflow run is made up of one or more jobs that can run sequentially or in parallel
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      # Get the repository's code
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.tag }}
           persist-credentials: false
 
-      # Set up Go
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27.5"
           cache: false
 
-      # Cache Go modules
       - name: Restore Go modules
         id: go-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -64,7 +60,6 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-go-
 
-      # Build binaries for multiple architectures
       - name: Build cross-platform binaries
         env:
           VERSION: ${{ inputs.tag || github.ref_name }}
@@ -76,7 +71,6 @@ jobs:
             COMMIT="$COMMIT" \
             DATE="$COMMIT_DATE"
 
-      # https://github.com/docker/setup-buildx-action
       - name: Set up Docker Buildx
         id: buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -102,8 +96,6 @@ jobs:
             echo "push=false" >> "$GITHUB_OUTPUT"
           fi
 
-      #      - name: Available platforms
-      #        run: echo ${{ steps.buildx.outputs.platforms }}
 
       - name: Login to GHCR
         if: github.event_name != 'pull_request'
@@ -128,11 +120,9 @@ jobs:
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           labels: org.opencontainers.image.revision=${{ steps.rev.outputs.sha }}
-          # list of Docker images to use as base name for tags
           images: |
             ghcr.io/${{ github.repository_owner }}/${{ env.IMAGE_NAME }}
             docker.io/${{ secrets.DOCKER_USERNAME }}/${{ env.IMAGE_NAME }},enable=${{ steps.set_platforms.outputs.MANUAL_RUN == 'false' }}
-          # generate Docker tags based on the following events/attributes
           tags: |
             type=ref,event=branch,prefix=dev-,enable=${{ steps.set_platforms.outputs.MANUAL_RUN == 'true' }}
             type=schedule,enable=${{ steps.set_platforms.outputs.MANUAL_RUN == 'false' }}
@@ -159,12 +149,3 @@ jobs:
             ~/go/pkg/mod
           key: ${{ steps.go-cache.outputs.cache-primary-key }}
 
-      # - name: Docker Hub Description
-      #   if: github.event_name != 'pull_request'
-      #   uses: peter-evans/dockerhub-description@v3
-      #   with:
-      #     username: ${{ secrets.DOCKERHUB_USERNAME }}
-      #     password: ${{ secrets.DOCKERHUB_PASSWORD }}
-      #     repository: ${{ github.repository_owner }}/openebs-zfs-cleanup-controller
-      #     readme-filepath: ./README.md
-      #     short-description: "OpenEBS ZFS Cleanup Controller for Kubernetes"

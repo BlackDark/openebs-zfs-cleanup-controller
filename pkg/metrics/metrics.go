@@ -9,17 +9,14 @@ import (
 
 // MetricsCollector holds all Prometheus metrics for the controller
 type MetricsCollector struct {
-	// Counters for tracking volume operations
 	OrphanedVolumesTotal  *prometheus.CounterVec
 	DeletionAttemptsTotal *prometheus.CounterVec
 	ProcessingErrorsTotal *prometheus.CounterVec
 	ReconciliationsTotal  *prometheus.CounterVec
 
-	// Histograms for tracking durations
 	ReconciliationDuration *prometheus.HistogramVec
 	DeletionDuration       *prometheus.HistogramVec
 
-	// Gauges for current state
 	LastReconcileTime     *prometheus.GaugeVec
 	ActiveReconciliations *prometheus.GaugeVec
 	VolumesProcessedTotal *prometheus.CounterVec

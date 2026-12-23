@@ -69,7 +69,6 @@ func NewManager(config ClientConfig) (ctrl.Manager, error) {
 		}
 	}
 
-	// Set default values
 	if config.MetricsAddr == "" {
 		config.MetricsAddr = ":8080"
 	}
@@ -90,7 +89,6 @@ func NewManager(config ClientConfig) (ctrl.Manager, error) {
 		return nil, fmt.Errorf("failed to create manager: %w", err)
 	}
 
-	// Add health checks
 	if err := mgr.AddHealthzCheck("healthz", healthz.Ping); err != nil {
 		return nil, fmt.Errorf("failed to add healthz check: %w", err)
 	}

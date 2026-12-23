@@ -26,33 +26,30 @@ This chart deploys the OpenEBS ZFS Cleanup Controller, which automatically ident
 ## Installing the Chart
 
 ```bash
-# Add the repository (if applicable)
-# helm repo add openebs https://openebs.github.io/charts
-# helm repo update
-
 # Install the chart
-helm install zfs-cleanup ./charts/openebs-zfs-cleanup-controller
+helm install zfs-cleanup ./charts/openebs-zfs-cleanup-controller -n openebs --create-namespace
 
 # Install with custom values
-helm install zfs-cleanup ./charts/openebs-zfs-cleanup-controller -f my-values.yaml
+helm install zfs-cleanup ./charts/openebs-zfs-cleanup-controller -n openebs --create-namespace -f my-values.yaml
 ```
+
+The commands below assume the namespace `openebs`; replace it if your release lives elsewhere.
 
 ## Configuration
 
 The following table lists the configurable parameters of the chart and their default values.
 
-| Parameter                        | Description                                       | Default                                            |
-| -------------------------------- | ------------------------------------------------- | -------------------------------------------------- |
-| `mode`                           | Deployment mode: `deployment` or `cronjob`        | `deployment`                                       |
-| `replicaCount`                   | Number of controller replicas                     | `1`                                                |
-| `image.repository`               | Controller image repository                       | `ghcr.io/blackdark/openebs-zfs-cleanup-controller` |
-| `image.tag`                      | Controller image tag (overrides Chart.AppVersion) | `Chart.AppVersion` (1.0.0)                         |
-| `namespace`                      | Namespace to deploy into                          | `openebs`                                          |
-| `config.dryRun`                  | Enable dry-run mode (no actual deletions)         | `true`                                             |
-| `config.reconcileInterval`       | How often to reconcile                            | `60s`                                              |
-| `config.maxConcurrentReconciles` | Max concurrent reconciles                         | `2`                                                |
-| `cronJob.schedule`               | Cron schedule for cleanup                         | `"0 2 * * *"`                                      |
-| `rbac.create`                    | Create RBAC resources                             | `true`                                             |
+| Parameter | Description | Default |
+| --- | --- | --- |
+| `mode` | Deployment mode: `deployment` or `cronjob` | `deployment` |
+| `replicaCount` | Number of controller replicas | `1` |
+| `image.repository` | Controller image repository | `ghcr.io/blackdark/openebs-zfs-cleanup-controller` |
+| `image.tag` | Controller image tag | chart `appVersion` |
+| `config.dryRun` | Enable dry-run mode (no actual deletions) | `true` |
+| `config.reconcileInterval` | How often to reconcile | unset (app default `1h`) |
+| `config.maxConcurrentReconciles` | Max concurrent reconciles | unset (app default `1`) |
+| `cronJob.schedule` | Cron schedule for cleanup | `"0 2 * * *"` |
+| `rbac.create` | Create RBAC resources | `true` |
 
 ## Example Values
 
@@ -89,19 +86,13 @@ config:
   dryRun: false
 ```
 
-```yaml
-# Override image tag (applies to both deployment and cronjob modes)
-image:
-  tag: "v2.1.0"
-```
-
 ## Monitoring
 
 The controller exposes metrics at port 8080 and health endpoints at port 8081 (Deployment mode only).
 
 ### Metrics Endpoint (Deployment Mode)
 ```bash
-kubectl port-forward -n openebs svc/zfs-cleanup-controller 8080:8080
+kubectl port-forward -n openebs svc/zfs-cleanup-openebs-zfs-cleanup-controller 8080:8080
 curl http://localhost:8080/metrics
 ```
 
@@ -126,23 +117,23 @@ The controller requires the following permissions:
 
 ### Check Controller Logs (Deployment Mode)
 ```bash
-kubectl logs -n openebs deployment/zfs-cleanup-controller
+kubectl logs -n openebs deployment/zfs-cleanup-openebs-zfs-cleanup-controller
 ```
 
 ### Check CronJob Logs (CronJob Mode)
 ```bash
-kubectl logs -n openebs -l app=zfs-cleanup-controller-cronjob
+kubectl logs -n openebs -l app=zfs-cleanup-openebs-zfs-cleanup-controller-cronjob
 ```
 
 ### View Configuration
 ```bash
-kubectl get configmap -n openebs zfs-cleanup-controller-config -o yaml
+kubectl get configmap -n openebs zfs-cleanup-openebs-zfs-cleanup-controller-config -o yaml
 ```
 
 ## Uninstalling the Chart
 
 ```bash
-helm uninstall zfs-cleanup
+helm uninstall zfs-cleanup -n openebs
 ```
 
 ## Development

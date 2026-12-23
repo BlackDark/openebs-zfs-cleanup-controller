@@ -52,10 +52,8 @@ func main() {
 	var gracefulShutdownTimeout string
 	var timeout string
 
-	// Mode selection flag
 	flag.StringVar(&mode, "mode", "controller", "Mode to run in: 'controller' for long-running service, 'cronjob' for one-time execution")
 
-	// Controller mode flags
 	flag.StringVar(&metricsAddr, "metrics-bind-address", "",
 		"The address the metric endpoint binds to. Defaults to :METRICS_PORT.")
 	flag.StringVar(&probeAddr, "health-probe-bind-address", "",
@@ -67,10 +65,8 @@ func main() {
 		"Namespace of the leader election lease. Required out of cluster, detected in cluster.")
 	flag.StringVar(&gracefulShutdownTimeout, "graceful-shutdown-timeout", "30s", "Maximum time to wait for graceful shutdown")
 
-	// Cronjob mode flags
 	flag.StringVar(&timeout, "timeout", "5m", "Maximum execution time for the cleanup job (cronjob mode only)")
 
-	// Common flags
 	flag.BoolVar(&showVersion, "version", false, "Print version and exit")
 
 	opts := zap.Options{
@@ -88,7 +84,6 @@ func main() {
 		os.Exit(0)
 	}
 
-	// Load configuration from environment variables
 	cfg, err := config.LoadConfig()
 	if err != nil {
 		// The logger is only set up from this configuration, so setupLog would drop the message.
@@ -96,7 +91,6 @@ func main() {
 		os.Exit(1)
 	}
 
-	// Log all loaded config values, especially timeouts and intervals
 	setupLog.Info("Loaded configuration settings",
 		"DryRun", cfg.DryRun,
 		"ReconcileInterval", cfg.ReconcileInterval.String(),
@@ -116,7 +110,6 @@ func main() {
 		"LogFormat", cfg.LogFormat,
 	)
 
-	// Set log level from config
 	switch cfg.LogLevel {
 	case "debug":
 		opts.Level = zapcore.DebugLevel
@@ -133,7 +126,6 @@ func main() {
 	applyLogFormat(&opts, cfg.LogFormat)
 	ctrl.SetLogger(zap.New(zap.UseFlagOptions(&opts)))
 
-	// Set mode-specific configuration
 	switch mode {
 	case "cronjob":
 		cfg.CronJobMode = true
@@ -146,7 +138,6 @@ func main() {
 		os.Exit(1)
 	}
 
-	// Log startup information - Requirement 4.1
 	setupLog.Info("ZFSVolume Cleanup Controller starting",
 		"version", version,
 		"mode", mode,
@@ -156,7 +147,6 @@ func main() {
 		setupLog.Info("DRY-RUN MODE ENABLED - No actual deletions will be performed")
 	}
 
-	// Execute based on mode
 	if mode == "cronjob" {
 		runCronJob(cfg, version, timeout)
 	} else {
@@ -201,19 +191,15 @@ func runCronJob(cfg *config.Config, version, timeout string) {
 
 	setupLog.Info("starting one-time cleanup job", "timeout", timeoutDuration)
 
-	// Set up signal handling for graceful shutdown
 	ctx, cancel := context.WithTimeout(context.Background(), timeoutDuration)
 	defer cancel()
 
-	// Create a channel to receive OS signals
 	signalChan := make(chan os.Signal, 1)
 	signal.Notify(signalChan, syscall.SIGINT, syscall.SIGTERM)
 
-	// Create a context that gets cancelled on signal
 	signalCtx, signalCancel := context.WithCancel(ctx)
 	defer signalCancel()
 
-	// Start a goroutine to handle signals
 	go func() {
 		sig := <-signalChan
 		setupLog.Info("Received shutdown signal, initiating graceful shutdown", "signal", sig.String())
@@ -227,7 +213,6 @@ func runCronJob(cfg *config.Config, version, timeout string) {
 		os.Exit(1)
 	}
 
-	// Create reconciler for one-time execution
 	reconciler := controller.NewZFSVolumeReconciler(
 		k8sClient,
 		scheme,
@@ -235,13 +220,11 @@ func runCronJob(cfg *config.Config, version, timeout string) {
 		ctrl.Log.WithName("cronjob"),
 	)
 
-	// Execute the cleanup operation with signal-aware context
 	startTime := time.Now()
 	result, err := reconciler.ExecuteCleanup(signalCtx)
 	duration := time.Since(startTime)
 
 	if err != nil {
-		// Check if the error was due to context cancellation (graceful shutdown)
 		if signalCtx.Err() == context.Canceled {
 			setupLog.Info("cleanup job interrupted by shutdown signal",
 				"duration", duration,
@@ -263,7 +246,6 @@ func runCronJob(cfg *config.Config, version, timeout string) {
 		os.Exit(1)
 	}
 
-	// Log completion with comprehensive results - Requirement 4.2, 4.3, 4.4
 	setupLog.Info("cleanup job completed successfully",
 		"duration", duration,
 		"orphanedVolumesFound", len(result.OrphanedVolumes),
@@ -282,7 +264,6 @@ func runCronJob(cfg *config.Config, version, timeout string) {
 		}
 	}
 
-	// Exit with appropriate code
 	if len(result.FailedDeletions) > 0 || len(result.ProcessingErrors) > 0 {
 		setupLog.Info("cleanup completed with some errors", "exitCode", 1)
 		os.Exit(1)
@@ -293,7 +274,6 @@ func runCronJob(cfg *config.Config, version, timeout string) {
 
 func runController(cfg *config.Config, version, metricsAddr, probeAddr string, enableLeaderElection bool,
 	leaderElectionNamespace, gracefulShutdownTimeout string) {
-	// Parse graceful shutdown timeout
 	shutdownTimeout, err := time.ParseDuration(gracefulShutdownTimeout)
 	if err != nil {
 		setupLog.Error(err, "invalid graceful shutdown timeout")
@@ -307,7 +287,6 @@ func runController(cfg *config.Config, version, metricsAddr, probeAddr string, e
 		"gracefulShutdownTimeout", shutdownTimeout,
 	)
 
-	// Create controller manager with configurable reconcile intervals
 	mgr, err := ctrl.NewManager(ctrl.GetConfigOrDie(), ctrl.Options{
 		Scheme:                        scheme,
 		Metrics:                       metricsserver.Options{BindAddress: metricsAddr},
@@ -323,13 +302,11 @@ func runController(cfg *config.Config, version, metricsAddr, probeAddr string, e
 		os.Exit(1)
 	}
 
-	// Set up enhanced health checks for liveness and readiness probes
 	if err := setupHealthChecks(mgr, cfg); err != nil {
 		setupLog.Error(err, "unable to set up health checks")
 		os.Exit(1)
 	}
 
-	// Set up the ZFSVolume reconciler with configurable intervals
 	reconciler := controller.NewZFSVolumeReconciler(
 		mgr.GetClient(),
 		mgr.GetScheme(),
@@ -354,7 +331,6 @@ func runController(cfg *config.Config, version, metricsAddr, probeAddr string, e
 		"leaderElection", enableLeaderElection,
 		"gracefulShutdownTimeout", shutdownTimeout)
 
-	// Set up graceful shutdown handling
 	ctx := setupGracefulShutdown(shutdownTimeout)
 
 	setupLog.Info("starting long-running service manager")
@@ -368,25 +344,21 @@ func runController(cfg *config.Config, version, metricsAddr, probeAddr string, e
 
 // setupHealthChecks configures enhanced health and readiness checks
 func setupHealthChecks(mgr ctrl.Manager, cfg *config.Config) error {
-	// Enhanced liveness check that validates controller health
 	livenessCheck := func(req *http.Request) error {
 		// Basic ping check
 		return nil
 	}
 
-	// Enhanced readiness check that validates API connectivity and CRD availability
 	readinessCheck := func(req *http.Request) error {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 
 		client := mgr.GetClient()
 
-		// Validate Kubernetes API connectivity
 		if err := clientpkg.ValidateConnection(ctx, client); err != nil {
 			return fmt.Errorf("kubernetes API connection failed: %w", err)
 		}
 
-		// Validate ZFSVolume CRD availability
 		if err := clientpkg.ValidateZFSVolumeCRD(ctx, client); err != nil {
 			return fmt.Errorf("ZFSVolume CRD validation failed: %w", err)
 		}
@@ -394,7 +366,6 @@ func setupHealthChecks(mgr ctrl.Manager, cfg *config.Config) error {
 		return nil
 	}
 
-	// Add health checks with descriptive names
 	if err := mgr.AddHealthzCheck("controller-liveness", livenessCheck); err != nil {
 		return fmt.Errorf("failed to add liveness check: %w", err)
 	}
@@ -408,14 +379,11 @@ func setupHealthChecks(mgr ctrl.Manager, cfg *config.Config) error {
 
 // setupGracefulShutdown configures signal handling for graceful shutdown
 func setupGracefulShutdown(timeout time.Duration) context.Context {
-	// Create a context that will be cancelled on shutdown signals
 	ctx, cancel := context.WithCancel(context.Background())
 
-	// Create a channel to receive OS signals
 	signalChan := make(chan os.Signal, 1)
 	signal.Notify(signalChan, syscall.SIGINT, syscall.SIGTERM)
 
-	// Start a goroutine to handle signals
 	go func() {
 		sig := <-signalChan
 		setupLog.Info("Received shutdown signal, initiating graceful shutdown",
@@ -426,18 +394,15 @@ func setupGracefulShutdown(timeout time.Duration) context.Context {
 		}()
 		defer cancel()
 
-		// Create a timeout context for graceful shutdown
 		shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), timeout)
 		defer shutdownCancel()
 
-		// Wait for either shutdown completion or timeout
 		select {
 		case <-shutdownCtx.Done():
 			if shutdownCtx.Err() == context.DeadlineExceeded {
 				setupLog.Error(nil, "Graceful shutdown timeout exceeded, forcing exit")
 			}
 		case <-time.After(100 * time.Millisecond):
-			// Give a small delay to allow proper cleanup
 		}
 	}()
 
