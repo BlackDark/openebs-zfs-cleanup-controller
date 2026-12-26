@@ -4,9 +4,11 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -42,7 +44,6 @@ func init() {
 }
 
 func main() {
-	setupLog.Info("Process started: entering main()")
 	var mode string
 	var metricsAddr string
 	var enableLeaderElection bool
@@ -80,7 +81,6 @@ func main() {
 		fmt.Printf("🚀 OpenEBS ZFS Cleanup Controller Version %s\n", version)
 		fmt.Printf("Commit: %s\n", commit)
 		fmt.Printf("Built: %s\n", date)
-		setupLog.Info("Exiting after showing version info")
 		os.Exit(0)
 	}
 
@@ -90,6 +90,22 @@ func main() {
 		fmt.Fprintln(os.Stderr, "failed to load configuration:", err)
 		os.Exit(1)
 	}
+
+	switch strings.ToLower(cfg.LogLevel) {
+	case "debug":
+		opts.Level = zapcore.DebugLevel
+	case "info":
+		opts.Level = zapcore.InfoLevel
+	case "warn":
+		opts.Level = zapcore.WarnLevel
+	case "error":
+		opts.Level = zapcore.ErrorLevel
+	default:
+		opts.Level = zapcore.InfoLevel
+	}
+
+	applyLogFormat(&opts, cfg.LogFormat)
+	ctrl.SetLogger(zap.New(zap.UseFlagOptions(&opts)))
 
 	setupLog.Info("Loaded configuration settings",
 		"DryRun", cfg.DryRun,
@@ -109,22 +125,6 @@ func main() {
 		"LogLevel", cfg.LogLevel,
 		"LogFormat", cfg.LogFormat,
 	)
-
-	switch cfg.LogLevel {
-	case "debug":
-		opts.Level = zapcore.DebugLevel
-	case "info":
-		opts.Level = zapcore.InfoLevel
-	case "warn":
-		opts.Level = zapcore.WarnLevel
-	case "error":
-		opts.Level = zapcore.ErrorLevel
-	default:
-		opts.Level = zapcore.InfoLevel
-	}
-
-	applyLogFormat(&opts, cfg.LogFormat)
-	ctrl.SetLogger(zap.New(zap.UseFlagOptions(&opts)))
 
 	switch mode {
 	case "cronjob":
@@ -150,7 +150,13 @@ func main() {
 	if mode == "cronjob" {
 		runCronJob(cfg, version, timeout)
 	} else {
-		runController(cfg, version, bindAddress(metricsAddr, cfg.MetricsPort), bindAddress(probeAddr, cfg.ProbePort),
+		effectiveMetricsAddr := bindAddress(metricsAddr, cfg.MetricsPort)
+		effectiveProbeAddr := bindAddress(probeAddr, cfg.ProbePort)
+		if err := validateBindAddresses(effectiveMetricsAddr, effectiveProbeAddr); err != nil {
+			setupLog.Error(err, "invalid bind addresses", "metricsAddr", effectiveMetricsAddr, "probeAddr", effectiveProbeAddr)
+			os.Exit(1)
+		}
+		runController(cfg, version, effectiveMetricsAddr, effectiveProbeAddr,
 			enableLeaderElection || cfg.EnableLeaderElection,
 			leaderElectionNamespace, gracefulShutdownTimeout)
 	}
@@ -162,6 +168,34 @@ func bindAddress(flagValue string, port int) string {
 		return flagValue
 	}
 	return fmt.Sprintf(":%d", port)
+}
+
+func validateBindAddresses(metricsAddr, probeAddr string) error {
+	if err := validateBindAddress("metrics", metricsAddr); err != nil {
+		return err
+	}
+	if err := validateBindAddress("health probe", probeAddr); err != nil {
+		return err
+	}
+	if metricsAddr != "0" && probeAddr != "0" && metricsAddr == probeAddr {
+		return fmt.Errorf("metrics and health probe bind addresses must differ (both %q)", metricsAddr)
+	}
+	return nil
+}
+
+func validateBindAddress(name, addr string) error {
+	if addr == "0" {
+		return nil
+	}
+	_, portStr, err := net.SplitHostPort(addr)
+	if err != nil {
+		return fmt.Errorf("invalid %s bind address %q: %w", name, addr, err)
+	}
+	port, err := strconv.Atoi(portStr)
+	if err != nil || port < 1 || port > 65535 {
+		return fmt.Errorf("invalid %s port in %q: must be between 1 and 65535", name, addr)
+	}
+	return nil
 }
 
 // applyLogFormat sets the encoder from LOG_FORMAT unless --zap-encoder chose one
@@ -334,10 +368,8 @@ func runController(cfg *config.Config, version, metricsAddr, probeAddr string, e
 		"leaderElection", enableLeaderElection,
 		"gracefulShutdownTimeout", shutdownTimeout)
 
-	ctx := setupGracefulShutdown(shutdownTimeout)
-
 	setupLog.Info("starting long-running service manager")
-	if err := mgr.Start(ctx); err != nil {
+	if err := mgr.Start(ctrl.SetupSignalHandler()); err != nil {
 		setupLog.Error(err, "problem running manager")
 		os.Exit(1)
 	}
@@ -348,21 +380,15 @@ func runController(cfg *config.Config, version, metricsAddr, probeAddr string, e
 // setupHealthChecks configures enhanced health and readiness checks
 func setupHealthChecks(mgr ctrl.Manager, cfg *config.Config) error {
 	livenessCheck := func(req *http.Request) error {
-		// Basic ping check
 		return nil
 	}
 
 	readinessCheck := func(req *http.Request) error {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		ctx, cancel := context.WithTimeout(req.Context(), 10*time.Second)
 		defer cancel()
 
-		client := mgr.GetClient()
-
-		if err := clientpkg.ValidateConnection(ctx, client); err != nil {
-			return fmt.Errorf("kubernetes API connection failed: %w", err)
-		}
-
-		if err := clientpkg.ValidateZFSVolumeCRD(ctx, client); err != nil {
+		// Use the uncached API reader so readiness verifies live API server and CRD access.
+		if err := clientpkg.ValidateZFSVolumeCRD(ctx, mgr.GetAPIReader()); err != nil {
 			return fmt.Errorf("ZFSVolume CRD validation failed: %w", err)
 		}
 
@@ -378,36 +404,4 @@ func setupHealthChecks(mgr ctrl.Manager, cfg *config.Config) error {
 	}
 
 	return nil
-}
-
-// setupGracefulShutdown configures signal handling for graceful shutdown
-func setupGracefulShutdown(timeout time.Duration) context.Context {
-	ctx, cancel := context.WithCancel(context.Background())
-
-	signalChan := make(chan os.Signal, 1)
-	signal.Notify(signalChan, syscall.SIGINT, syscall.SIGTERM)
-
-	go func() {
-		sig := <-signalChan
-		setupLog.Info("Received shutdown signal, initiating graceful shutdown",
-			"signal", sig.String(),
-			"gracefulShutdownTimeout", timeout)
-		defer func() {
-			setupLog.Info("Calling cancel() on root context from signal handler")
-		}()
-		defer cancel()
-
-		shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), timeout)
-		defer shutdownCancel()
-
-		select {
-		case <-shutdownCtx.Done():
-			if shutdownCtx.Err() == context.DeadlineExceeded {
-				setupLog.Error(nil, "Graceful shutdown timeout exceeded, forcing exit")
-			}
-		case <-time.After(100 * time.Millisecond):
-		}
-	}()
-
-	return ctx
 }

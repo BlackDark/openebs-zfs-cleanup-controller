@@ -34,3 +34,37 @@ func TestApplyLogFormat(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateBindAddresses(t *testing.T) {
+	tests := []struct {
+		name        string
+		metricsFlag string
+		metricsPort int
+		probeFlag   string
+		probePort   int
+		wantErr     bool
+	}{
+		{"distinct env ports", "", 8080, "", 8081, false},
+		{"flag resolves env collision", ":9090", 8081, "", 8081, false},
+		{"flag overrides invalid env port", ":9090", 70000, "", 8081, false},
+		{"both disabled with 0", "0", 8080, "0", 8080, false},
+		{"full host:port distinct", "127.0.0.1:8080", 8081, "127.0.0.1:8081", 8081, false},
+		{"unresolved env collision", "", 8081, "", 8081, true},
+		{"flag collision", "127.0.0.1:8080", 8080, "127.0.0.1:8080", 8081, true},
+		{"invalid env port", "", 0, "", 8081, true},
+		{"port out of range", ":65536", 8080, "", 8081, true},
+		{"malformed address", "not-an-addr", 8080, "", 8081, true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := validateBindAddresses(
+				bindAddress(tt.metricsFlag, tt.metricsPort),
+				bindAddress(tt.probeFlag, tt.probePort),
+			)
+			if (err != nil) != tt.wantErr {
+				t.Errorf("validateBindAddresses() err = %v, wantErr %v", err, tt.wantErr)
+			}
+		})
+	}
+}

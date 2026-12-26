@@ -1,10 +1,16 @@
 package metrics
 
 import (
+	"sync"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"sigs.k8s.io/controller-runtime/pkg/metrics"
+)
+
+var (
+	defaultCollectorOnce sync.Once
+	defaultCollector     *MetricsCollector
 )
 
 // MetricsCollector holds all Prometheus metrics for the controller
@@ -22,88 +28,92 @@ type MetricsCollector struct {
 	VolumesProcessedTotal *prometheus.CounterVec
 }
 
-// NewMetricsCollector creates a new metrics collector with all required metrics
+// NewMetricsCollector returns the singleton metrics collector registered with controller-runtime.
 func NewMetricsCollector() *MetricsCollector {
-	mc := &MetricsCollector{
-		OrphanedVolumesTotal: prometheus.NewCounterVec(
-			prometheus.CounterOpts{
-				Name: "zfsvolume_cleanup_orphaned_volumes_total",
-				Help: "Total number of orphaned ZFSVolumes found",
-			},
-			[]string{"namespace"},
-		),
-		DeletionAttemptsTotal: prometheus.NewCounterVec(
-			prometheus.CounterOpts{
-				Name: "zfsvolume_cleanup_deletion_attempts_total",
-				Help: "Total number of ZFSVolume deletion attempts",
-			},
-			[]string{"namespace", "result"},
-		),
-		ProcessingErrorsTotal: prometheus.NewCounterVec(
-			prometheus.CounterOpts{
-				Name: "zfsvolume_cleanup_processing_errors_total",
-				Help: "Total number of processing errors encountered",
-			},
-			[]string{"namespace", "error_type"},
-		),
-		ReconciliationsTotal: prometheus.NewCounterVec(
-			prometheus.CounterOpts{
-				Name: "zfsvolume_cleanup_reconciliations_total",
-				Help: "Total number of reconciliation cycles completed",
-			},
-			[]string{"namespace", "result"},
-		),
-		ReconciliationDuration: prometheus.NewHistogramVec(
-			prometheus.HistogramOpts{
-				Name:    "zfsvolume_cleanup_reconciliation_duration_seconds",
-				Help:    "Time taken to complete a reconciliation cycle",
-				Buckets: prometheus.DefBuckets,
-			},
-			[]string{"namespace"},
-		),
-		DeletionDuration: prometheus.NewHistogramVec(
-			prometheus.HistogramOpts{
-				Name:    "zfsvolume_cleanup_deletion_duration_seconds",
-				Help:    "Time taken to delete a ZFSVolume",
-				Buckets: []float64{0.1, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0, 60.0},
-			},
-			[]string{"namespace", "result"},
-		),
-		LastReconcileTime: prometheus.NewGaugeVec(
-			prometheus.GaugeOpts{
-				Name: "zfsvolume_cleanup_last_reconcile_time",
-				Help: "Timestamp of the last successful reconciliation",
-			},
-			[]string{"namespace"},
-		),
-		ActiveReconciliations: prometheus.NewGaugeVec(
-			prometheus.GaugeOpts{
-				Name: "zfsvolume_cleanup_active_reconciliations",
-				Help: "Number of currently active reconciliations",
-			},
-			[]string{"namespace"},
-		),
-		VolumesProcessedTotal: prometheus.NewCounterVec(
-			prometheus.CounterOpts{
-				Name: "zfsvolume_cleanup_volumes_processed_total",
-				Help: "Total number of ZFSVolumes processed",
-			},
-			[]string{"namespace"},
-		),
-	}
+	defaultCollectorOnce.Do(func() {
+		mc := &MetricsCollector{
+			OrphanedVolumesTotal: prometheus.NewCounterVec(
+				prometheus.CounterOpts{
+					Name: "zfsvolume_cleanup_orphaned_volumes_total",
+					Help: "Total number of orphaned ZFSVolumes found",
+				},
+				[]string{"namespace"},
+			),
+			DeletionAttemptsTotal: prometheus.NewCounterVec(
+				prometheus.CounterOpts{
+					Name: "zfsvolume_cleanup_deletion_attempts_total",
+					Help: "Total number of ZFSVolume deletion attempts",
+				},
+				[]string{"namespace", "result"},
+			),
+			ProcessingErrorsTotal: prometheus.NewCounterVec(
+				prometheus.CounterOpts{
+					Name: "zfsvolume_cleanup_processing_errors_total",
+					Help: "Total number of processing errors encountered",
+				},
+				[]string{"namespace", "error_type"},
+			),
+			ReconciliationsTotal: prometheus.NewCounterVec(
+				prometheus.CounterOpts{
+					Name: "zfsvolume_cleanup_reconciliations_total",
+					Help: "Total number of reconciliation cycles completed",
+				},
+				[]string{"namespace", "result"},
+			),
+			ReconciliationDuration: prometheus.NewHistogramVec(
+				prometheus.HistogramOpts{
+					Name:    "zfsvolume_cleanup_reconciliation_duration_seconds",
+					Help:    "Time taken to complete a reconciliation cycle",
+					Buckets: prometheus.DefBuckets,
+				},
+				[]string{"namespace"},
+			),
+			DeletionDuration: prometheus.NewHistogramVec(
+				prometheus.HistogramOpts{
+					Name:    "zfsvolume_cleanup_deletion_duration_seconds",
+					Help:    "Time taken to delete a ZFSVolume",
+					Buckets: []float64{0.1, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0, 60.0},
+				},
+				[]string{"namespace", "result"},
+			),
+			LastReconcileTime: prometheus.NewGaugeVec(
+				prometheus.GaugeOpts{
+					Name: "zfsvolume_cleanup_last_reconcile_time",
+					Help: "Timestamp of the last successful reconciliation",
+				},
+				[]string{"namespace"},
+			),
+			ActiveReconciliations: prometheus.NewGaugeVec(
+				prometheus.GaugeOpts{
+					Name: "zfsvolume_cleanup_active_reconciliations",
+					Help: "Number of currently active reconciliations",
+				},
+				[]string{"namespace"},
+			),
+			VolumesProcessedTotal: prometheus.NewCounterVec(
+				prometheus.CounterOpts{
+					Name: "zfsvolume_cleanup_volumes_processed_total",
+					Help: "Total number of ZFSVolumes processed",
+				},
+				[]string{"namespace"},
+			),
+		}
 
-	// Register metrics with controller-runtime (ignore duplicate registration errors for tests)
-	_ = metrics.Registry.Register(mc.OrphanedVolumesTotal)
-	_ = metrics.Registry.Register(mc.DeletionAttemptsTotal)
-	_ = metrics.Registry.Register(mc.ProcessingErrorsTotal)
-	_ = metrics.Registry.Register(mc.ReconciliationsTotal)
-	_ = metrics.Registry.Register(mc.ReconciliationDuration)
-	_ = metrics.Registry.Register(mc.DeletionDuration)
-	_ = metrics.Registry.Register(mc.LastReconcileTime)
-	_ = metrics.Registry.Register(mc.ActiveReconciliations)
-	_ = metrics.Registry.Register(mc.VolumesProcessedTotal)
+		metrics.Registry.MustRegister(
+			mc.OrphanedVolumesTotal,
+			mc.DeletionAttemptsTotal,
+			mc.ProcessingErrorsTotal,
+			mc.ReconciliationsTotal,
+			mc.ReconciliationDuration,
+			mc.DeletionDuration,
+			mc.LastReconcileTime,
+			mc.ActiveReconciliations,
+			mc.VolumesProcessedTotal,
+		)
+		defaultCollector = mc
+	})
 
-	return mc
+	return defaultCollector
 }
 
 // RecordOrphanedVolume increments the orphaned volumes counter

@@ -383,6 +383,8 @@ func validConfig() *Config {
 		ListOperationTimeout:    time.Minute * 2,
 		NamespaceFilter:         "",
 		LabelSelector:           "",
+		MetricsPort:             8080,
+		ProbePort:               8081,
 		LogLevel:                "info",
 		LogFormat:               "json",
 	}
@@ -401,6 +403,8 @@ func clearEnvVars() {
 		"API_BURST",
 		"RECONCILE_TIMEOUT",
 		"LIST_OPERATION_TIMEOUT",
+		"METRICS_PORT",
+		"PROBE_PORT",
 		"LOG_LEVEL",
 		"LOG_FORMAT",
 	}
