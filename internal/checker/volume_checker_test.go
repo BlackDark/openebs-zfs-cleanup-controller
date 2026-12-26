@@ -2,6 +2,7 @@ package checker
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 
@@ -1089,4 +1090,82 @@ func TestVolumeChecker_ValidateForDeletion_MixedFinalizers(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestVolumeChecker_CachedNonCSIPVParity(t *testing.T) {
+	scheme := runtime.NewScheme()
+	_ = corev1.AddToScheme(scheme)
+	_ = zfsv1.AddToScheme(scheme)
+
+	vol := &zfsv1.ZFSVolume{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:              "local-pv-1",
+			Namespace:         "openebs",
+			CreationTimestamp: metav1.NewTime(time.Now().Add(-time.Hour)),
+		},
+	}
+	nonCSIPV := &corev1.PersistentVolume{
+		ObjectMeta: metav1.ObjectMeta{Name: "local-pv-1"},
+		Spec: corev1.PersistentVolumeSpec{
+			ClaimRef: &corev1.ObjectReference{Name: "data", Namespace: "default"},
+		},
+	}
+	pvc := &corev1.PersistentVolumeClaim{
+		ObjectMeta: metav1.ObjectMeta{Name: "data", Namespace: "default"},
+	}
+
+	fakeClient := fake.NewClientBuilder().WithScheme(scheme).WithObjects(nonCSIPV, pvc).Build()
+
+	for _, cached := range []bool{false, true} {
+		vc := NewVolumeChecker(fakeClient, logr.Discard(), false, cached)
+		res, err := vc.ValidateForAction(context.Background(), vol)
+		if err != nil {
+			t.Fatalf("cached=%v ValidateForAction: %v", cached, err)
+		}
+		if res.IsOrphaned {
+			t.Errorf("cached=%v: non-CSI PV with matching name and live PVC must not be orphaned", cached)
+		}
+	}
+}
+
+func TestVolumeChecker_ConcurrentCacheAccess(t *testing.T) {
+	scheme := runtime.NewScheme()
+	_ = corev1.AddToScheme(scheme)
+	_ = zfsv1.AddToScheme(scheme)
+
+	pv := &corev1.PersistentVolume{
+		ObjectMeta: metav1.ObjectMeta{Name: "pv-1"},
+		Spec: corev1.PersistentVolumeSpec{
+			PersistentVolumeSource: corev1.PersistentVolumeSource{
+				CSI: &corev1.CSIPersistentVolumeSource{VolumeHandle: "vol-1"},
+			},
+			ClaimRef: &corev1.ObjectReference{Name: "pvc-1", Namespace: "default"},
+		},
+	}
+	pvc := &corev1.PersistentVolumeClaim{
+		ObjectMeta: metav1.ObjectMeta{Name: "pvc-1", Namespace: "default"},
+	}
+	vol := &zfsv1.ZFSVolume{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:              "vol-1",
+			Namespace:         "openebs",
+			CreationTimestamp: metav1.NewTime(time.Now().Add(-time.Hour)),
+		},
+	}
+
+	fakeClient := fake.NewClientBuilder().WithScheme(scheme).WithObjects(pv, pvc).Build()
+	vc := NewVolumeChecker(fakeClient, logr.Discard(), false, true)
+
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for range 10 {
+				_, _ = vc.ValidateForAction(context.Background(), vol)
+				_ = vc.PopulateCache(context.Background())
+			}
+		}()
+	}
+	wg.Wait()
 }
