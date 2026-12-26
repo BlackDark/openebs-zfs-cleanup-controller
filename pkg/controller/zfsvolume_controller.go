@@ -168,7 +168,7 @@ func (r *ZFSVolumeReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 			"context", "validation")
 		r.Metrics.RecordProcessingError(namespace, "validation_error")
 		reconcileResult = "failed"
-		return ctrl.Result{RequeueAfter: r.Config.RetryBackoffBase}, fmt.Errorf("failed to validate for action: %w", err)
+		return ctrl.Result{}, fmt.Errorf("failed to validate for action: %w", err)
 	}
 
 	if !validation.IsOrphaned {
@@ -229,7 +229,7 @@ func (r *ZFSVolumeReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 			"retryAfter", r.Config.RetryBackoffBase)
 		r.Metrics.RecordDeletionAttempt(namespace, "failed", time.Since(deletionStartTime))
 		reconcileResult = "failed"
-		return ctrl.Result{RequeueAfter: r.Config.RetryBackoffBase}, fmt.Errorf("failed to delete ZFSVolume: %w", err)
+		return ctrl.Result{}, fmt.Errorf("failed to delete ZFSVolume: %w", err)
 	}
 
 	logger.Info("Successfully deleted orphaned ZFSVolume",
@@ -292,14 +292,15 @@ func (r *ZFSVolumeReconciler) findOrphanedZFSVolumes(ctx context.Context) (*Reco
 	if r.Config.LabelSelector != "" {
 		selector, err := labels.Parse(r.Config.LabelSelector)
 		if err != nil {
-			logger.Error(err, "Failed to parse label selector, skipping filter",
+			logger.Error(err, "Failed to parse label selector",
 				"selector", r.Config.LabelSelector,
 				"error", err.Error())
 			r.Metrics.RecordProcessingError(metricsNamespace, "label_selector_parse_error")
-		} else {
-			listOpts = append(listOpts, client.MatchingLabelsSelector{Selector: selector})
-			logger.V(1).Info("Applying label selector", "selector", r.Config.LabelSelector)
+			r.Metrics.RecordReconciliation(metricsNamespace, "failed", time.Since(startTime))
+			return result, fmt.Errorf("invalid label selector %q: %w", r.Config.LabelSelector, err)
 		}
+		listOpts = append(listOpts, client.MatchingLabelsSelector{Selector: selector})
+		logger.V(1).Info("Applying label selector", "selector", r.Config.LabelSelector)
 	}
 
 	listCtx, listCancel := context.WithTimeout(ctx, r.Config.ListOperationTimeout)
@@ -337,7 +338,7 @@ func (r *ZFSVolumeReconciler) findOrphanedZFSVolumes(ctx context.Context) (*Reco
 				"labelSelector", r.Config.LabelSelector)
 			r.Metrics.RecordProcessingError(metricsNamespace, "api_error")
 			r.Metrics.RecordReconciliation(metricsNamespace, "failed", time.Since(startTime))
-			return nil, fmt.Errorf("failed to list ZFSVolumes: %w", err)
+			return result, fmt.Errorf("failed to list ZFSVolumes: %w", err)
 		}
 
 		allZFSVolumes = append(allZFSVolumes, zfsVolumeList.Items...)
@@ -361,7 +362,7 @@ func (r *ZFSVolumeReconciler) findOrphanedZFSVolumes(ctx context.Context) (*Reco
 				"labelSelector", r.Config.LabelSelector)
 			r.Metrics.RecordProcessingError(metricsNamespace, "api_error")
 			r.Metrics.RecordReconciliation(metricsNamespace, "failed", time.Since(startTime))
-			return nil, fmt.Errorf("failed to list ZFSVolumes (no pagination): %w", err)
+			return result, fmt.Errorf("failed to list ZFSVolumes (no pagination): %w", err)
 		}
 		allZFSVolumes = zfsVolumeList.Items
 	}
@@ -670,7 +671,13 @@ func (r *ZFSVolumeReconciler) deleteZFSVolume(ctx context.Context, zfsVolume *zf
 			}
 		}
 
-		// The labels may have changed since the volume was validated.
+		// Labels or annotations may have changed since the volume was validated.
+		if checker.HasPreserveAnnotation(latestVolume) {
+			attemptLogger.Info("ZFSVolume now has preserve annotation, aborting deletion",
+				"action", "abort",
+				"reason", "preserve annotation added during deletion process")
+			return fmt.Errorf("ZFSVolume has preserve annotation set to true, not deleting")
+		}
 		inScope, err := r.inScope(latestVolume)
 		if err != nil {
 			return err

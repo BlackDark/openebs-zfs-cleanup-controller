@@ -294,15 +294,18 @@ func ageValidation(zfsVol *zfsv1.ZFSVolume, result *ValidationResult, logger log
 	return true
 }
 
+// HasPreserveAnnotation reports whether the volume opts out of deletion via annotation.
+func HasPreserveAnnotation(zfsVol *zfsv1.ZFSVolume) bool {
+	return zfsVol != nil && zfsVol.Annotations[preserveAnn] == "true"
+}
+
 func preserveAnnotationValidation(zfsVol *zfsv1.ZFSVolume, result *ValidationResult, logger logr.Logger) bool {
-	if zfsVol.Annotations != nil {
-		if v, ok := zfsVol.Annotations[preserveAnn]; ok && v == "true" {
-			result.IsSafe = false
-			result.Reason = "ZFSVolume has preserve annotation set to true"
-			result.ValidationErrors = append(result.ValidationErrors, "preserve annotation is set")
-			logger.V(0).Info("ZFSVolume has preserve annotation, not safe to delete", "preserveAnnotation", v, "validationResult", "FAILED")
-			return false
-		}
+	if HasPreserveAnnotation(zfsVol) {
+		result.IsSafe = false
+		result.Reason = "ZFSVolume has preserve annotation set to true"
+		result.ValidationErrors = append(result.ValidationErrors, "preserve annotation is set")
+		logger.V(0).Info("ZFSVolume has preserve annotation, not safe to delete", "preserveAnnotation", zfsVol.Annotations[preserveAnn], "validationResult", "FAILED")
+		return false
 	}
 	return true
 }

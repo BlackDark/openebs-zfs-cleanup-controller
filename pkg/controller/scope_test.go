@@ -148,3 +148,71 @@ func TestDeleteRechecksScopeOnLatestVersion(t *testing.T) {
 		t.Errorf("ZFSVolume must be kept: %v", err)
 	}
 }
+
+func TestDeleteRechecksPreserveAnnotationOnLatestVersion(t *testing.T) {
+	scheme := runtime.NewScheme()
+	_ = zfsv1.AddToScheme(scheme)
+	stored := &zfsv1.ZFSVolume{ObjectMeta: metav1.ObjectMeta{
+		Name:        "orphan",
+		Namespace:   "openebs",
+		Annotations: map[string]string{"zfs.openebs.io/preserve": "true"},
+	}}
+	k8s := fake.NewClientBuilder().WithScheme(scheme).WithObjects(stored).Build()
+	cfg := testConfig()
+	validated := stored.DeepCopy()
+	validated.Annotations = nil
+
+	err := NewZFSVolumeReconciler(k8s, scheme, cfg, zap.New()).deleteZFSVolume(context.Background(), validated)
+
+	if err == nil {
+		t.Error("expected an error when preserve annotation is added before delete")
+	}
+	if err := k8s.Get(context.Background(), client.ObjectKeyFromObject(stored), &zfsv1.ZFSVolume{}); err != nil {
+		t.Errorf("preserved ZFSVolume must be kept: %v", err)
+	}
+}
+
+func TestFindOrphanedFailsClosedOnInvalidLabelSelector(t *testing.T) {
+	scheme := runtime.NewScheme()
+	_ = zfsv1.AddToScheme(scheme)
+	_ = corev1.AddToScheme(scheme)
+	volume := &zfsv1.ZFSVolume{ObjectMeta: metav1.ObjectMeta{
+		Name:              "orphan",
+		Namespace:         "openebs",
+		CreationTimestamp: metav1.NewTime(time.Now().Add(-time.Hour)),
+	}}
+	k8s := fake.NewClientBuilder().WithScheme(scheme).WithObjects(volume).Build()
+	cfg := testConfig()
+	cfg.DryRun = false
+	cfg.LabelSelector = "invalid===selector"
+
+	result, err := NewZFSVolumeReconciler(k8s, scheme, cfg, zap.New()).findOrphanedZFSVolumes(context.Background())
+
+	if err == nil {
+		t.Fatal("expected error for invalid label selector")
+	}
+	if result == nil {
+		t.Fatal("expected non-nil ReconcileResult on error")
+	}
+	if err := k8s.Get(context.Background(), client.ObjectKeyFromObject(volume), &zfsv1.ZFSVolume{}); err != nil {
+		t.Errorf("ZFSVolume must not be deleted when selector is invalid: %v", err)
+	}
+}
+
+func TestExecuteCleanupReturnsNonNilResultOnListError(t *testing.T) {
+	// Empty scheme causes ZFSVolumeList to fail during List.
+	scheme := runtime.NewScheme()
+	_ = corev1.AddToScheme(scheme)
+	k8s := fake.NewClientBuilder().WithScheme(scheme).Build()
+	cfg := testConfig()
+	cfg.CronJobMode = true
+
+	result, err := NewZFSVolumeReconciler(k8s, scheme, cfg, zap.New()).ExecuteCleanup(context.Background())
+
+	if err == nil {
+		t.Fatal("expected error when listing ZFSVolumes fails")
+	}
+	if result == nil {
+		t.Fatal("expected non-nil ReconcileResult on list error")
+	}
+}

@@ -223,6 +223,9 @@ func runCronJob(cfg *config.Config, version, timeout string) {
 	startTime := time.Now()
 	result, err := reconciler.ExecuteCleanup(signalCtx)
 	duration := time.Since(startTime)
+	if result == nil {
+		result = &controller.ReconcileResult{}
+	}
 
 	if err != nil {
 		if signalCtx.Err() == context.Canceled {
