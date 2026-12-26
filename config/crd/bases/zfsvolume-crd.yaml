@@ -32,7 +32,7 @@ spec:
                 fsType:
                   type: string
                 shared:
-                  type: boolean
+                  type: string
                 cloneSpec:
                   type: object
                   properties:
@@ -56,7 +56,7 @@ spec:
                 fsType:
                   type: string
                 shared:
-                  type: boolean
+                  type: string
                 cloneSpec:
                   type: object
                   properties:

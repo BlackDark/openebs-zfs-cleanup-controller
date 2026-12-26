@@ -61,13 +61,6 @@ spec:
           resources:
             {{- toYaml . | nindent 12 }}
           {{- end }}
-          volumeMounts:
-            - name: config
-              mountPath: /etc/openebs-zfs-cleanup
-      volumes:
-        - name: config
-          configMap:
-            name: {{ include "openebs-zfs-cleanup-controller.fullname" . }}-config
       {{- with .Values.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}
