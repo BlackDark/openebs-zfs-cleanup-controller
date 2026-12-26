@@ -11,6 +11,7 @@ import (
 
 func TestNewMetricsCollector(t *testing.T) {
 	mc := NewMetricsCollector()
+	assert.Same(t, mc, NewMetricsCollector())
 
 	// Verify all metrics are created
 	assert.NotNil(t, mc.OrphanedVolumesTotal)
@@ -23,6 +24,12 @@ func TestNewMetricsCollector(t *testing.T) {
 	assert.NotNil(t, mc.ActiveReconciliations)
 	assert.NotNil(t, mc.VolumesProcessedTotal)
 
+	beforeOrphaned := testutil.ToFloat64(mc.OrphanedVolumesTotal.WithLabelValues("test"))
+	beforeDeletion := testutil.ToFloat64(mc.DeletionAttemptsTotal.WithLabelValues("test", "success"))
+	beforeError := testutil.ToFloat64(mc.ProcessingErrorsTotal.WithLabelValues("test", "test_error"))
+	beforeReconcile := testutil.ToFloat64(mc.ReconciliationsTotal.WithLabelValues("test", "success"))
+	beforeProcessed := testutil.ToFloat64(mc.VolumesProcessedTotal.WithLabelValues("test"))
+
 	// Test that we can use the metrics (this will verify they're properly initialized)
 	mc.RecordOrphanedVolume("test")
 	mc.RecordDeletionAttempt("test", "success", time.Second)
@@ -32,11 +39,11 @@ func TestNewMetricsCollector(t *testing.T) {
 	mc.SetActiveReconciliations("test", 1)
 
 	// Verify the metrics recorded values
-	assert.Equal(t, float64(1), testutil.ToFloat64(mc.OrphanedVolumesTotal.WithLabelValues("test")))
-	assert.Equal(t, float64(1), testutil.ToFloat64(mc.DeletionAttemptsTotal.WithLabelValues("test", "success")))
-	assert.Equal(t, float64(1), testutil.ToFloat64(mc.ProcessingErrorsTotal.WithLabelValues("test", "test_error")))
-	assert.Equal(t, float64(1), testutil.ToFloat64(mc.ReconciliationsTotal.WithLabelValues("test", "success")))
-	assert.Equal(t, float64(1), testutil.ToFloat64(mc.VolumesProcessedTotal.WithLabelValues("test")))
+	assert.Equal(t, beforeOrphaned+1, testutil.ToFloat64(mc.OrphanedVolumesTotal.WithLabelValues("test")))
+	assert.Equal(t, beforeDeletion+1, testutil.ToFloat64(mc.DeletionAttemptsTotal.WithLabelValues("test", "success")))
+	assert.Equal(t, beforeError+1, testutil.ToFloat64(mc.ProcessingErrorsTotal.WithLabelValues("test", "test_error")))
+	assert.Equal(t, beforeReconcile+1, testutil.ToFloat64(mc.ReconciliationsTotal.WithLabelValues("test", "success")))
+	assert.Equal(t, beforeProcessed+1, testutil.ToFloat64(mc.VolumesProcessedTotal.WithLabelValues("test")))
 	assert.Equal(t, float64(1), testutil.ToFloat64(mc.ActiveReconciliations.WithLabelValues("test")))
 }
 

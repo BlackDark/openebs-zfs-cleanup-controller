@@ -14,6 +14,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	"sigs.k8s.io/controller-runtime/pkg/log"
+	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 )
 
 var (
@@ -81,6 +82,7 @@ func NewManager(config ClientConfig) (ctrl.Manager, error) {
 
 	mgr, err := ctrl.NewManager(config.Config, ctrl.Options{
 		Scheme:                 scheme,
+		Metrics:                metricsserver.Options{BindAddress: config.MetricsAddr},
 		HealthProbeBindAddress: config.ProbeAddr,
 		LeaderElection:         config.EnableLeaderElection,
 		LeaderElectionID:       config.LeaderElectionID,
@@ -101,7 +103,7 @@ func NewManager(config ClientConfig) (ctrl.Manager, error) {
 }
 
 // ValidateConnection validates that the client can connect to the Kubernetes API
-func ValidateConnection(ctx context.Context, c client.Client) error {
+func ValidateConnection(ctx context.Context, c client.Reader) error {
 	// Try to list namespaces as a basic connectivity test
 	namespaceList := &corev1.NamespaceList{}
 	if err := c.List(ctx, namespaceList, client.Limit(1)); err != nil {
@@ -111,7 +113,7 @@ func ValidateConnection(ctx context.Context, c client.Client) error {
 }
 
 // ValidateZFSVolumeCRD validates that the ZFSVolume CRD is available in the cluster
-func ValidateZFSVolumeCRD(ctx context.Context, c client.Client) error {
+func ValidateZFSVolumeCRD(ctx context.Context, c client.Reader) error {
 	// Try to list ZFSVolumes to validate CRD availability
 	zfsVolumeList := &zfsv1.ZFSVolumeList{}
 	if err := c.List(ctx, zfsVolumeList, client.Limit(1)); err != nil {
