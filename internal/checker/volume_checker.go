@@ -15,11 +15,21 @@ import (
 )
 
 const (
-	defaultCacheTTL = 5 * time.Minute
-	minVolumeAge    = 5 * time.Minute
-	zfsFinalizer    = "zfs.openebs.io/finalizer"
-	preserveAnn     = "zfs.openebs.io/preserve"
+	defaultCacheTTL     = 5 * time.Minute
+	minVolumeAge        = 5 * time.Minute
+	zfsFinalizer        = "zfs.openebs.io/finalizer"
+	preserveAnn         = "zfs.openebs.io/preserve"
+	PVVolumeHandleIndex = "spec.csi.volumeHandle"
 )
+
+// PVVolumeHandleIndexFunc extracts the CSI volumeHandle for controller-runtime field indexing.
+func PVVolumeHandleIndexFunc(obj client.Object) []string {
+	pv, ok := obj.(*corev1.PersistentVolume)
+	if !ok || pv.Spec.CSI == nil || pv.Spec.CSI.VolumeHandle == "" {
+		return nil
+	}
+	return []string{pv.Spec.CSI.VolumeHandle}
+}
 
 type volumeCache struct {
 	pvByHandle map[string]*corev1.PersistentVolume      // CSI volumeHandle
@@ -36,6 +46,7 @@ type VolumeChecker struct {
 	mu            sync.RWMutex
 	cache         *volumeCache
 	enableCaching bool
+	usePVIndex    bool
 }
 
 // ValidationResult is the result of safety validation checks
@@ -81,6 +92,19 @@ func (vc *VolumeChecker) SetCachingEnabled(enabled bool) {
 	if enabled && vc.cache != nil && vc.cache.ttl == 0 {
 		vc.cache.ttl = defaultCacheTTL
 	}
+}
+
+// SetUsePVIndex enables O(1) indexed PV lookups via PVVolumeHandleIndex in controller mode.
+func (vc *VolumeChecker) SetUsePVIndex(enabled bool) {
+	vc.mu.Lock()
+	defer vc.mu.Unlock()
+	vc.usePVIndex = enabled
+}
+
+func (vc *VolumeChecker) usesPVIndex() bool {
+	vc.mu.RLock()
+	defer vc.mu.RUnlock()
+	return vc.usePVIndex
 }
 
 // IsCacheValid returns true if the cache is still valid
@@ -436,6 +460,10 @@ func (vc *VolumeChecker) FindRelatedPV(ctx context.Context, zfsVol *zfsv1.ZFSVol
 		"searchTarget", zfsVol.Name,
 		"searchMethod", "CSI volumeHandle matching")
 
+	if vc.usesPVIndex() {
+		return vc.findRelatedPVIndexed(ctx, zfsVol, logger, startTime)
+	}
+
 	pvList := &corev1.PersistentVolumeList{}
 	if err := vc.List(ctx, pvList); err != nil {
 		logger.Error(err, "Failed to list PersistentVolumes from Kubernetes API",
@@ -493,6 +521,34 @@ func (vc *VolumeChecker) FindRelatedPV(ctx context.Context, zfsVol *zfsv1.ZFSVol
 		"searchDuration", time.Since(startTime),
 		"result", "no match")
 	return nil, nil
+}
+
+func (vc *VolumeChecker) findRelatedPVIndexed(ctx context.Context, zfsVol *zfsv1.ZFSVolume, logger logr.Logger, startTime time.Time) (*corev1.PersistentVolume, error) {
+	pvList := &corev1.PersistentVolumeList{}
+	if err := vc.List(ctx, pvList, client.MatchingFields{PVVolumeHandleIndex: zfsVol.Name}); err != nil {
+		logger.Error(err, "Failed to query PersistentVolumes by CSI volumeHandle index",
+			"searchTarget", zfsVol.Name,
+			"searchDuration", time.Since(startTime))
+		return nil, fmt.Errorf("failed to list PersistentVolumes by volumeHandle: %w", err)
+	}
+	if len(pvList.Items) > 0 {
+		pv := &pvList.Items[0]
+		logger.V(1).Info("Found matching PV via indexed CSI volumeHandle",
+			"pv", pv.Name,
+			"volumeHandle", pv.Spec.CSI.VolumeHandle,
+			"searchDuration", time.Since(startTime))
+		return pv, nil
+	}
+
+	// Only after the CSI handle index missed: fall back to direct PV name lookup.
+	pv := &corev1.PersistentVolume{}
+	if err := vc.Get(ctx, types.NamespacedName{Name: zfsVol.Name}, pv); err != nil {
+		if client.IgnoreNotFound(err) == nil {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("failed to get PersistentVolume %s: %w", zfsVol.Name, err)
+	}
+	return pv, nil
 }
 
 // FindRelatedPVC finds the PersistentVolumeClaim related to a PersistentVolume via claimRef

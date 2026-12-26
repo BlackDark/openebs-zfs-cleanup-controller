@@ -259,3 +259,26 @@ func TestRateLimitedClient_ConcurrentRequests(t *testing.T) {
 		t.Errorf("Rate limiting too aggressive for concurrent requests. Expected at most %v, got %v", expectedMaxDuration, elapsed)
 	}
 }
+
+func TestNewWriteRateLimitedClient_SkipsReadThrottling(t *testing.T) {
+	scheme := runtime.NewScheme()
+	_ = zfsv1.AddToScheme(scheme)
+	vol := &zfsv1.ZFSVolume{}
+	vol.Name = "vol-1"
+	vol.Namespace = "openebs"
+	fakeClient := fake.NewClientBuilder().WithScheme(scheme).WithObjects(vol).Build()
+
+	// Very low rate limit (0.1 QPS, burst 1): reads must not wait on the limiter.
+	rlc := NewWriteRateLimitedClient(fakeClient, 0.1, 1)
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+
+	for range 5 {
+		if err := rlc.Get(ctx, client.ObjectKey{Namespace: "openebs", Name: "vol-1"}, &zfsv1.ZFSVolume{}); err != nil {
+			t.Fatalf("Get was unexpectedly throttled: %v", err)
+		}
+		if err := rlc.List(ctx, &zfsv1.ZFSVolumeList{}); err != nil {
+			t.Fatalf("List was unexpectedly throttled: %v", err)
+		}
+	}
+}

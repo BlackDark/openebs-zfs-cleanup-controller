@@ -1169,3 +1169,61 @@ func TestVolumeChecker_ConcurrentCacheAccess(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestVolumeChecker_IndexedPVLookup(t *testing.T) {
+	scheme := runtime.NewScheme()
+	_ = corev1.AddToScheme(scheme)
+	_ = zfsv1.AddToScheme(scheme)
+
+	sameNamePV := &corev1.PersistentVolume{
+		ObjectMeta: metav1.ObjectMeta{Name: "vol-csi"},
+	}
+	csiPV := &corev1.PersistentVolume{
+		ObjectMeta: metav1.ObjectMeta{Name: "pv-bound"},
+		Spec: corev1.PersistentVolumeSpec{
+			PersistentVolumeSource: corev1.PersistentVolumeSource{
+				CSI: &corev1.CSIPersistentVolumeSource{VolumeHandle: "vol-csi"},
+			},
+			ClaimRef: &corev1.ObjectReference{Name: "data", Namespace: "default"},
+		},
+	}
+	nonCSIPV := &corev1.PersistentVolume{
+		ObjectMeta: metav1.ObjectMeta{Name: "vol-local"},
+		Spec: corev1.PersistentVolumeSpec{
+			ClaimRef: &corev1.ObjectReference{Name: "local-data", Namespace: "default"},
+		},
+	}
+
+	fakeClient := fake.NewClientBuilder().
+		WithScheme(scheme).
+		WithIndex(&corev1.PersistentVolume{}, PVVolumeHandleIndex, PVVolumeHandleIndexFunc).
+		WithObjects(sameNamePV, csiPV, nonCSIPV).
+		Build()
+
+	vc := NewVolumeChecker(fakeClient, logr.Discard(), false, false)
+	vc.SetUsePVIndex(true)
+
+	// CSI handle index wins over a PV that happens to share the ZFSVolume name.
+	got, err := vc.FindRelatedPV(context.Background(), &zfsv1.ZFSVolume{ObjectMeta: metav1.ObjectMeta{Name: "vol-csi"}})
+	if err != nil {
+		t.Fatalf("FindRelatedPV(vol-csi): %v", err)
+	}
+	if got == nil || got.Name != "pv-bound" {
+		t.Fatalf("got %v, want pv-bound", got)
+	}
+
+	// Non-CSI PV falls back to direct Get by metadata.name.
+	got, err = vc.FindRelatedPV(context.Background(), &zfsv1.ZFSVolume{ObjectMeta: metav1.ObjectMeta{Name: "vol-local"}})
+	if err != nil {
+		t.Fatalf("FindRelatedPV(vol-local): %v", err)
+	}
+	if got == nil || got.Name != "vol-local" {
+		t.Fatalf("got %v, want vol-local", got)
+	}
+
+	// Missing PV returns nil without error.
+	got, err = vc.FindRelatedPV(context.Background(), &zfsv1.ZFSVolume{ObjectMeta: metav1.ObjectMeta{Name: "vol-missing"}})
+	if err != nil || got != nil {
+		t.Fatalf("FindRelatedPV(vol-missing) = (%v, %v), want (nil, nil)", got, err)
+	}
+}
