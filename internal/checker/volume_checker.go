@@ -3,6 +3,7 @@ package checker
 import (
 	"context"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/go-logr/logr"
@@ -21,16 +22,18 @@ const (
 )
 
 type volumeCache struct {
-	pv  map[string]*corev1.PersistentVolume      // CSI volumeHandle
-	pvc map[string]*corev1.PersistentVolumeClaim // namespace/name
-	ts  time.Time
-	ttl time.Duration
+	pvByHandle map[string]*corev1.PersistentVolume      // CSI volumeHandle
+	pvByName   map[string]*corev1.PersistentVolume      // PV metadata.name
+	pvc        map[string]*corev1.PersistentVolumeClaim // namespace/name
+	ts         time.Time
+	ttl        time.Duration
 }
 
 type VolumeChecker struct {
 	client.Client
 	logger        logr.Logger
 	dryRun        bool
+	mu            sync.RWMutex
 	cache         *volumeCache
 	enableCaching bool
 }
@@ -55,18 +58,39 @@ func NewVolumeChecker(client client.Client, logger logr.Logger, dryRun bool, ena
 		dryRun:        dryRun,
 		enableCaching: enableCaching,
 		cache: &volumeCache{
-			pv:  make(map[string]*corev1.PersistentVolume),
-			pvc: make(map[string]*corev1.PersistentVolumeClaim),
-			ttl: ttl,
+			pvByHandle: make(map[string]*corev1.PersistentVolume),
+			pvByName:   make(map[string]*corev1.PersistentVolume),
+			pvc:        make(map[string]*corev1.PersistentVolumeClaim),
+			ttl:        ttl,
 		},
 	}
 }
 
 // IsCachingEnabled returns true if caching is enabled
-func (vc *VolumeChecker) IsCachingEnabled() bool { return vc.enableCaching }
+func (vc *VolumeChecker) IsCachingEnabled() bool {
+	vc.mu.RLock()
+	defer vc.mu.RUnlock()
+	return vc.enableCaching
+}
+
+// SetCachingEnabled enables or disables cache-backed lookups.
+func (vc *VolumeChecker) SetCachingEnabled(enabled bool) {
+	vc.mu.Lock()
+	defer vc.mu.Unlock()
+	vc.enableCaching = enabled
+	if enabled && vc.cache != nil && vc.cache.ttl == 0 {
+		vc.cache.ttl = defaultCacheTTL
+	}
+}
 
 // IsCacheValid returns true if the cache is still valid
 func (vc *VolumeChecker) IsCacheValid() bool {
+	vc.mu.RLock()
+	defer vc.mu.RUnlock()
+	return vc.isCacheValidLocked()
+}
+
+func (vc *VolumeChecker) isCacheValidLocked() bool {
 	if vc.cache == nil || vc.cache.ts.IsZero() {
 		return false
 	}
@@ -75,8 +99,11 @@ func (vc *VolumeChecker) IsCacheValid() bool {
 
 // ClearCache invalidates the cache
 func (vc *VolumeChecker) ClearCache() {
+	vc.mu.Lock()
+	defer vc.mu.Unlock()
 	if vc.cache != nil {
-		vc.cache.pv = make(map[string]*corev1.PersistentVolume)
+		vc.cache.pvByHandle = make(map[string]*corev1.PersistentVolume)
+		vc.cache.pvByName = make(map[string]*corev1.PersistentVolume)
 		vc.cache.pvc = make(map[string]*corev1.PersistentVolumeClaim)
 		vc.cache.ts = time.Time{}
 	}
@@ -86,43 +113,57 @@ func (vc *VolumeChecker) ClearCache() {
 func (vc *VolumeChecker) PopulateCache(ctx context.Context) error {
 	start := time.Now()
 	logger := vc.logger.WithValues("cachePopulationID", time.Now().UnixNano())
-	vc.ClearCache()
-	if err := vc.populatePVCache(ctx, logger); err != nil {
+
+	pvByHandle, pvByName, err := vc.fetchPVs(ctx)
+	if err != nil {
+		vc.ClearCache()
 		return fmt.Errorf("populate PV cache: %w", err)
 	}
-	if err := vc.populatePVCCache(ctx, logger); err != nil {
+	pvcMap, err := vc.fetchPVCs(ctx)
+	if err != nil {
+		vc.ClearCache()
 		return fmt.Errorf("populate PVC cache: %w", err)
 	}
+
+	vc.mu.Lock()
+	vc.cache.pvByHandle = pvByHandle
+	vc.cache.pvByName = pvByName
+	vc.cache.pvc = pvcMap
 	vc.cache.ts = time.Now()
-	logger.V(1).Info("Cache populated", "pvCount", len(vc.cache.pv), "pvcCount", len(vc.cache.pvc), "duration", time.Since(start))
+	vc.mu.Unlock()
+
+	logger.V(1).Info("Cache populated", "pvCount", len(pvByName), "pvcCount", len(pvcMap), "duration", time.Since(start))
 	return nil
 }
 
-func (vc *VolumeChecker) populatePVCache(ctx context.Context, logger logr.Logger) error {
+func (vc *VolumeChecker) fetchPVs(ctx context.Context) (map[string]*corev1.PersistentVolume, map[string]*corev1.PersistentVolume, error) {
 	pvList := &corev1.PersistentVolumeList{}
 	if err := vc.List(ctx, pvList); err != nil {
-		return err
+		return nil, nil, err
 	}
+	byHandle := make(map[string]*corev1.PersistentVolume, len(pvList.Items))
+	byName := make(map[string]*corev1.PersistentVolume, len(pvList.Items))
 	for i := range pvList.Items {
 		pv := &pvList.Items[i]
+		byName[pv.Name] = pv
 		if pv.Spec.CSI != nil && pv.Spec.CSI.VolumeHandle != "" {
-			vc.cache.pv[pv.Spec.CSI.VolumeHandle] = pv
+			byHandle[pv.Spec.CSI.VolumeHandle] = pv
 		}
 	}
-	return nil
+	return byHandle, byName, nil
 }
 
-func (vc *VolumeChecker) populatePVCCache(ctx context.Context, logger logr.Logger) error {
+func (vc *VolumeChecker) fetchPVCs(ctx context.Context) (map[string]*corev1.PersistentVolumeClaim, error) {
 	pvcList := &corev1.PersistentVolumeClaimList{}
 	if err := vc.List(ctx, pvcList); err != nil {
-		return err
+		return nil, err
 	}
+	byKey := make(map[string]*corev1.PersistentVolumeClaim, len(pvcList.Items))
 	for i := range pvcList.Items {
 		pvc := &pvcList.Items[i]
-		key := pvc.Namespace + "/" + pvc.Name
-		vc.cache.pvc[key] = pvc
+		byKey[pvc.Namespace+"/"+pvc.Name] = pvc
 	}
-	return nil
+	return byKey, nil
 }
 
 // Unified PV lookup: tries cache if enabled, else direct
@@ -133,15 +174,21 @@ func (vc *VolumeChecker) findRelatedPV(ctx context.Context, zfsVol *zfsv1.ZFSVol
 				return nil, "cache_error", err
 			}
 		}
-		if pv, ok := vc.cache.pv[zfsVol.Name]; ok {
-			return pv, "csi_volumeHandle", nil
-		}
-		for _, pv := range vc.cache.pv {
-			if pv.Name == zfsVol.Name {
+		vc.mu.RLock()
+		if vc.isCacheValidLocked() {
+			pv, ok := vc.cache.pvByHandle[zfsVol.Name]
+			if ok {
+				vc.mu.RUnlock()
+				return pv, "csi_volumeHandle", nil
+			}
+			pv, ok = vc.cache.pvByName[zfsVol.Name]
+			vc.mu.RUnlock()
+			if ok {
 				return pv, "direct_name", nil
 			}
+			return nil, "not_found", nil
 		}
-		return nil, "not_found", nil
+		vc.mu.RUnlock()
 	}
 	// fallback to direct
 	pv, err := vc.FindRelatedPV(ctx, zfsVol)
@@ -167,10 +214,13 @@ func (vc *VolumeChecker) findRelatedPVC(ctx context.Context, pv *corev1.Persiste
 				return nil, err
 			}
 		}
-		if pvc, ok := vc.cache.pvc[key]; ok {
+		vc.mu.RLock()
+		if vc.isCacheValidLocked() {
+			pvc := vc.cache.pvc[key]
+			vc.mu.RUnlock()
 			return pvc, nil
 		}
-		return nil, nil
+		vc.mu.RUnlock()
 	}
 	return vc.FindRelatedPVC(ctx, pv)
 }

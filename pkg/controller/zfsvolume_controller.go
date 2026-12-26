@@ -378,10 +378,13 @@ func (r *ZFSVolumeReconciler) findOrphanedZFSVolumes(ctx context.Context) (*Reco
 		return result, nil
 	}
 
-	logger.V(1).Info("Populating PV/PVC cache for efficient lookups")
-	if err := r.VolumeChecker.PopulateCache(ctx); err != nil {
-		logger.Error(err, "Failed to populate cache, performance may be degraded")
-		// Continue without cache - fallback to direct API calls
+	if r.VolumeChecker.IsCachingEnabled() {
+		logger.V(1).Info("Populating PV/PVC cache for efficient lookups")
+		if err := r.VolumeChecker.PopulateCache(ctx); err != nil {
+			logger.Error(err, "Failed to populate cache, falling back to direct API calls")
+			r.VolumeChecker.SetCachingEnabled(false)
+			defer r.VolumeChecker.SetCachingEnabled(true)
+		}
 	}
 
 	for i, zfsVolume := range allZFSVolumes {
@@ -843,11 +846,6 @@ func (r *ZFSVolumeReconciler) isTransientError(err error) bool {
 func (r *ZFSVolumeReconciler) ExecuteCleanup(ctx context.Context) (*ReconcileResult, error) {
 	logger := r.Logger.WithName("cleanup-execution")
 	logger.Info("Starting one-time cleanup execution")
-
-	logger.V(1).Info("Populating PV/PVC cache for cronjob execution")
-	if err := r.VolumeChecker.PopulateCache(ctx); err != nil {
-		logger.Error(err, "Failed to populate cache, falling back to direct API calls")
-	}
 
 	startTime := time.Now()
 	result, err := r.findOrphanedZFSVolumes(ctx)
