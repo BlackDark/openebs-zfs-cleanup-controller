@@ -3,6 +3,22 @@
 All notable changes to this project will be documented in this file.
 
 
+## [0.1.7](https://github.com/BlackDark/openebs-zfs-cleanup-controller/compare/v0.1.6...v0.1.7) (2026-12-26)
+
+
+### Bug Fixes
+
+* **checker:** synchronize cache, match non-CSI PVs, and drop duplicate population ([97e5a96](https://github.com/BlackDark/openebs-zfs-cleanup-controller/commit/97e5a9684ceb89f31ed2282cef25a4237695e499))
+* **cmd,config,metrics:** use uncached readiness probes and tighten startup ([f0a7bac](https://github.com/BlackDark/openebs-zfs-cleanup-controller/commit/f0a7bacc13941caf102e536c5710c8a238946ba3))
+* **controller:** guard nil cleanup result and re-check preserve on delete ([39d91d5](https://github.com/BlackDark/openebs-zfs-cleanup-controller/commit/39d91d5eb598ed72dc3abcb288bef85474419f9a))
+* **controller:** stop blocking reconciliation on deletion polling ([a9e0bea](https://github.com/BlackDark/openebs-zfs-cleanup-controller/commit/a9e0bead86edb7633ceda3aae43b86ad421d6a59))
+* make deploy applies the controller manifests ([#86](https://github.com/BlackDark/openebs-zfs-cleanup-controller/issues/86)) ([e42dbce](https://github.com/BlackDark/openebs-zfs-cleanup-controller/commit/e42dbce8cb6ba008d97c5047344d7fbde6a78875))
+
+
+### Performance
+
+* **controller,checker,client:** index PVs, skip read throttling in controller mode, and serve readiness from watch cache ([104ce89](https://github.com/BlackDark/openebs-zfs-cleanup-controller/commit/104ce896d3d4e5041a1615cc43a3dc59394bc59a))
+
 ## [0.1.6](https://github.com/BlackDark/openebs-zfs-cleanup-controller/compare/v0.1.5...v0.1.6) (2026-12-22)
 
 
