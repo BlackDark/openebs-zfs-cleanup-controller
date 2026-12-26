@@ -556,10 +556,10 @@ func (r *ZFSVolumeReconciler) deleteZFSVolume(ctx context.Context, zfsVolume *zf
 		"retryBackoffBase", r.Config.RetryBackoffBase)
 
 	if zfsVolume.DeletionTimestamp != nil {
-		logger.V(1).Info("ZFSVolume is already being deleted, waiting for completion",
+		logger.V(1).Info("ZFSVolume is already being deleted",
 			"deletionTimestamp", zfsVolume.DeletionTimestamp,
-			"action", "wait")
-		return r.waitForDeletion(ctx, zfsVolume)
+			"action", "skip")
+		return nil
 	}
 
 	// Check if the volume has finalizers - respect them and don't force deletion
@@ -641,11 +641,11 @@ func (r *ZFSVolumeReconciler) deleteZFSVolume(ctx context.Context, zfsVolume *zf
 		}
 
 		if latestVolume.DeletionTimestamp != nil {
-			logger.Info("ZFSVolume is now being deleted by another process, waiting for completion",
+			logger.Info("ZFSVolume is already being deleted by another process",
 				"deletionTimestamp", latestVolume.DeletionTimestamp,
-				"action", "wait",
+				"action", "skip",
 				"reason", "concurrent deletion detected")
-			return r.waitForDeletion(ctx, latestVolume)
+			return nil
 		}
 
 		if len(latestVolume.Finalizers) > 0 {
@@ -731,19 +731,6 @@ func (r *ZFSVolumeReconciler) deleteZFSVolume(ctx context.Context, zfsVolume *zf
 			return fmt.Errorf("permanent error during deletion: %w", err)
 		}
 
-		attemptLogger.V(1).Info("ZFSVolume deletion request submitted successfully",
-			"action", "delete",
-			"status", "submitted",
-			"attemptDuration", time.Since(attemptStartTime))
-
-		// Optionally wait for the deletion to complete to ensure it's actually deleted
-		if err := r.waitForDeletion(ctx, latestVolume); err != nil {
-			attemptLogger.Info("Deletion request submitted but waiting for completion failed",
-				"error", err.Error(),
-				"note", "deletion request was submitted successfully")
-			// Don't treat this as a failure - the deletion request was submitted
-		}
-
 		logger.Info("Successfully deleted ZFSVolume",
 			"action", "delete",
 			"status", "success",
@@ -761,76 +748,6 @@ func (r *ZFSVolumeReconciler) deleteZFSVolume(ctx context.Context, zfsVolume *zf
 		"finalError", lastErr.Error())
 	return fmt.Errorf("failed to delete ZFSVolume after %d attempts, last error: %w",
 		r.Config.MaxRetryAttempts+1, lastErr)
-}
-
-// waitForDeletion waits for a ZFSVolume to be completely deleted from the cluster
-func (r *ZFSVolumeReconciler) waitForDeletion(ctx context.Context, zfsVolume *zfsv1.ZFSVolume) error {
-	startTime := time.Now()
-	logger := r.Logger.WithValues(
-		"zfsvolume", zfsVolume.Name,
-		"namespace", zfsVolume.Namespace,
-		"waitID", time.Now().UnixNano())
-
-	waitTimeout := time.Minute * 2
-	checkInterval := time.Second * 2
-
-	logger.V(1).Info("Waiting for ZFSVolume deletion to complete",
-		"action", "wait",
-		"deletionTimestamp", zfsVolume.DeletionTimestamp,
-		"waitTimeout", waitTimeout,
-		"checkInterval", checkInterval)
-
-	waitCtx, cancel := context.WithTimeout(ctx, waitTimeout)
-	defer cancel()
-
-	ticker := time.NewTicker(checkInterval)
-	defer ticker.Stop()
-
-	checkCount := 0
-	for {
-		select {
-		case <-waitCtx.Done():
-			logger.Error(waitCtx.Err(), "Timeout waiting for ZFSVolume deletion to complete",
-				"action", "wait",
-				"status", "timeout",
-				"waitDuration", time.Since(startTime),
-				"checksPerformed", checkCount,
-				"timeoutDuration", waitTimeout)
-			return fmt.Errorf("timeout waiting for deletion to complete: %w", waitCtx.Err())
-		case <-ticker.C:
-			checkCount++
-			checkStartTime := time.Now()
-
-			logger.V(1).Info("Checking ZFSVolume deletion status",
-				"checkNumber", checkCount,
-				"timeElapsed", time.Since(startTime))
-
-			currentVolume := &zfsv1.ZFSVolume{}
-			if err := r.RateLimitedClient.Get(waitCtx, client.ObjectKeyFromObject(zfsVolume), currentVolume); err != nil {
-				if errors.IsNotFound(err) {
-					logger.V(1).Info("ZFSVolume deletion completed successfully",
-						"action", "wait",
-						"status", "success",
-						"totalWaitDuration", time.Since(startTime),
-						"checksPerformed", checkCount,
-						"finalCheckDuration", time.Since(checkStartTime))
-					return nil
-				}
-				logger.V(1).Info("Error checking ZFSVolume deletion status, continuing to wait",
-					"error", err.Error(),
-					"checkNumber", checkCount,
-					"checkDuration", time.Since(checkStartTime),
-					"timeElapsed", time.Since(startTime))
-				// Continue waiting despite the error
-			} else {
-				logger.V(1).Info("ZFSVolume still exists, continuing to wait",
-					"checkNumber", checkCount,
-					"currentDeletionTimestamp", currentVolume.DeletionTimestamp,
-					"currentFinalizers", currentVolume.Finalizers,
-					"timeElapsed", time.Since(startTime))
-			}
-		}
-	}
 }
 
 // isTransientError determines if an error is transient and worth retrying
