@@ -6,6 +6,7 @@ import (
 
 	zfsv1 "github.com/blackdark/openebs-zfsvolume-cleanup-controller/pkg/apis/zfs/v1"
 	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
@@ -114,9 +115,13 @@ func ValidateConnection(ctx context.Context, c client.Reader) error {
 
 // ValidateZFSVolumeCRD validates that the ZFSVolume CRD is available in the cluster
 func ValidateZFSVolumeCRD(ctx context.Context, c client.Reader) error {
-	// Try to list ZFSVolumes to validate CRD availability
+	// ResourceVersion="0" serves from the API server watch cache instead of etcd quorum.
 	zfsVolumeList := &zfsv1.ZFSVolumeList{}
-	if err := c.List(ctx, zfsVolumeList, client.Limit(1)); err != nil {
+	opts := &client.ListOptions{
+		Limit: 1,
+		Raw:   &metav1.ListOptions{ResourceVersion: "0"},
+	}
+	if err := c.List(ctx, zfsVolumeList, opts); err != nil {
 		return fmt.Errorf("ZFSVolume CRD not available or accessible: %w", err)
 	}
 

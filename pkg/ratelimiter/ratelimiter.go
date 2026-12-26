@@ -13,30 +13,46 @@ import (
 // RateLimitedClient wraps a Kubernetes client with rate limiting capabilities
 type RateLimitedClient struct {
 	client.Client
-	limiter *rate.Limiter
+	limiter        *rate.Limiter
+	rateLimitReads bool
 }
 
-// NewRateLimitedClient creates a new rate-limited client wrapper
+// NewRateLimitedClient creates a new rate-limited client wrapper for all operations.
 func NewRateLimitedClient(client client.Client, rateLimit float64, burst int) *RateLimitedClient {
 	limiter := rate.NewLimiter(rate.Limit(rateLimit), burst)
 	return &RateLimitedClient{
-		Client:  client,
-		limiter: limiter,
+		Client:         client,
+		limiter:        limiter,
+		rateLimitReads: true,
 	}
 }
 
-// Get wraps the client Get method with rate limiting
+// NewWriteRateLimitedClient rate-limits mutating API calls while letting cached reads run unthrottled.
+func NewWriteRateLimitedClient(client client.Client, rateLimit float64, burst int) *RateLimitedClient {
+	limiter := rate.NewLimiter(rate.Limit(rateLimit), burst)
+	return &RateLimitedClient{
+		Client:         client,
+		limiter:        limiter,
+		rateLimitReads: false,
+	}
+}
+
+// Get wraps the client Get method with optional rate limiting
 func (r *RateLimitedClient) Get(ctx context.Context, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
-	if err := r.limiter.Wait(ctx); err != nil {
-		return err
+	if r.rateLimitReads {
+		if err := r.limiter.Wait(ctx); err != nil {
+			return err
+		}
 	}
 	return r.Client.Get(ctx, key, obj, opts...)
 }
 
-// List wraps the client List method with rate limiting
+// List wraps the client List method with optional rate limiting
 func (r *RateLimitedClient) List(ctx context.Context, list client.ObjectList, opts ...client.ListOption) error {
-	if err := r.limiter.Wait(ctx); err != nil {
-		return err
+	if r.rateLimitReads {
+		if err := r.limiter.Wait(ctx); err != nil {
+			return err
+		}
 	}
 	return r.Client.List(ctx, list, opts...)
 }

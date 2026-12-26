@@ -6,12 +6,14 @@ import (
 	"time"
 
 	"github.com/go-logr/logr"
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller"
+	"sigs.k8s.io/controller-runtime/pkg/predicate"
 
 	"github.com/blackdark/openebs-zfsvolume-cleanup-controller/internal/checker"
 	zfsv1 "github.com/blackdark/openebs-zfsvolume-cleanup-controller/pkg/apis/zfs/v1"
@@ -41,14 +43,15 @@ type ZFSVolumeReconciler struct {
 
 // NewZFSVolumeReconciler creates a new ZFSVolumeReconciler instance
 func NewZFSVolumeReconciler(client client.Client, scheme *runtime.Scheme, config *config.Config, logger logr.Logger) *ZFSVolumeReconciler {
-	rateLimitedClient := ratelimiter.NewRateLimitedClient(client, config.APIRateLimit, config.APIBurst)
-
 	enableCaching := config.CronJobMode
-
+	var rateLimitedClient *ratelimiter.RateLimitedClient
 	if enableCaching {
+		rateLimitedClient = ratelimiter.NewRateLimitedClient(client, config.APIRateLimit, config.APIBurst)
 		logger.Info("VolumeChecker: Caching enabled (cronjob mode). Will use cache-based lookups for PV/PVC.")
 	} else {
-		logger.Info("VolumeChecker: Caching disabled (controller mode). Will use direct API lookups for PV/PVC.")
+		// Controller mode reads from controller-runtime's local informer cache, so only rate-limit writes.
+		rateLimitedClient = ratelimiter.NewWriteRateLimitedClient(client, config.APIRateLimit, config.APIBurst)
+		logger.Info("VolumeChecker: Caching disabled (controller mode). Will use informer-backed lookups for PV/PVC.")
 	}
 
 	volumeChecker := checker.NewVolumeChecker(rateLimitedClient, logger.WithName("volume-checker"), config.DryRun, enableCaching)
@@ -785,8 +788,28 @@ func (r *ZFSVolumeReconciler) ExecuteCleanup(ctx context.Context) (*ReconcileRes
 
 // SetupWithManager sets up the controller with the Manager
 func (r *ZFSVolumeReconciler) SetupWithManager(mgr ctrl.Manager) error {
+	if err := mgr.GetFieldIndexer().IndexField(
+		context.Background(),
+		&corev1.PersistentVolume{},
+		checker.PVVolumeHandleIndex,
+		checker.PVVolumeHandleIndexFunc,
+	); err != nil {
+		return fmt.Errorf("failed to index PersistentVolumes by CSI volumeHandle: %w", err)
+	}
+	r.VolumeChecker.SetUsePVIndex(true)
+
+	scopePredicate := predicate.NewPredicateFuncs(func(obj client.Object) bool {
+		vol, ok := obj.(*zfsv1.ZFSVolume)
+		if !ok {
+			return true
+		}
+		inScope, err := r.inScope(vol)
+		return err != nil || inScope
+	})
+
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&zfsv1.ZFSVolume{}).
+		WithEventFilter(scopePredicate).
 		WithOptions(controller.Options{
 			MaxConcurrentReconciles: r.Config.MaxConcurrentReconciles,
 			RateLimiter:             ratelimiter.ControllerRateLimiter(r.Config.RetryBackoffBase, time.Minute*5),
