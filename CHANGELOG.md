@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 
 
+## [0.1.7](https://github.com/BlackDark/openebs-zfs-cleanup-controller/compare/v0.1.6...v0.1.7) (2026-12-26)
+
+
+### Bug Fixes
+
+* make deploy applies the controller manifests ([#86](https://github.com/BlackDark/openebs-zfs-cleanup-controller/issues/86)) ([e42dbce](https://github.com/BlackDark/openebs-zfs-cleanup-controller/commit/e42dbce8cb6ba008d97c5047344d7fbde6a78875))
+
 ## [0.1.6](https://github.com/BlackDark/openebs-zfs-cleanup-controller/compare/v0.1.5...v0.1.6) (2026-12-22)
 
 
