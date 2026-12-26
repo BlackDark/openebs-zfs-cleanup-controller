@@ -33,8 +33,17 @@ podAnnotations: {}
 podLabels: {}
 
 # Security contexts
-podSecurityContext: {}
-securityContext: {}
+podSecurityContext:
+  runAsNonRoot: true
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
 
 # Service configuration for metrics and health endpoints (only used in deployment mode)
 service:
@@ -63,6 +72,7 @@ config:
 cronJob:
   enabled: true
   schedule: "0 2 * * *" # Daily at 2am
+  concurrencyPolicy: Forbid
 
 # RBAC configuration
 rbac:
@@ -70,13 +80,12 @@ rbac:
 
 # Resource limits and requests
 resources:
-  {}
-  # limits:
-  #   cpu: 100m
-  #   memory: 128Mi
-  # requests:
-  #   cpu: 100m
-  #   memory: 128Mi
+  limits:
+    cpu: 100m
+    memory: 128Mi
+  requests:
+    cpu: 10m
+    memory: 32Mi
 
 # Health probes (only used in deployment mode)
 livenessProbe:

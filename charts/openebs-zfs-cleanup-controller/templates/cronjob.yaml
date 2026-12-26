@@ -1,4 +1,4 @@
-{{- if eq .Values.mode "cronjob" -}}
+{{- if and (eq .Values.mode "cronjob") .Values.cronJob.enabled -}}
 apiVersion: batch/v1
 kind: CronJob
 metadata:
@@ -7,18 +7,38 @@ metadata:
     {{- include "openebs-zfs-cleanup-controller.labels" . | nindent 4 }}
 spec:
   schedule: {{ .Values.cronJob.schedule | quote }}
+  concurrencyPolicy: {{ .Values.cronJob.concurrencyPolicy | default "Forbid" }}
   jobTemplate:
     spec:
       template:
         metadata:
+          {{- with .Values.podAnnotations }}
+          annotations:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
           labels:
             {{- include "openebs-zfs-cleanup-controller.labels" . | nindent 12 }}
             app: {{ include "openebs-zfs-cleanup-controller.fullname" . }}-cronjob
+            {{- with .Values.podLabels }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
         spec:
+          {{- with .Values.imagePullSecrets }}
+          imagePullSecrets:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
           serviceAccountName: {{ include "openebs-zfs-cleanup-controller.serviceAccountName" . }}
+          {{- with .Values.podSecurityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
           restartPolicy: OnFailure
           containers:
             - name: cronjob
+              {{- with .Values.securityContext }}
+              securityContext:
+                {{- toYaml . | nindent 16 }}
+              {{- end }}
               image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
               imagePullPolicy: {{ .Values.image.pullPolicy }}
               args:
@@ -26,11 +46,20 @@ spec:
               envFrom:
                 - configMapRef:
                     name: {{ include "openebs-zfs-cleanup-controller.fullname" . }}-config
-              volumeMounts:
-                - name: config
-                  mountPath: /etc/openebs-zfs-cleanup
-          volumes:
-            - name: config
-              configMap:
-                name: {{ include "openebs-zfs-cleanup-controller.fullname" . }}-config
+              {{- with .Values.resources }}
+              resources:
+                {{- toYaml . | nindent 16 }}
+              {{- end }}
+          {{- with .Values.nodeSelector }}
+          nodeSelector:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.affinity }}
+          affinity:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.tolerations }}
+          tolerations:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
 {{- end }}

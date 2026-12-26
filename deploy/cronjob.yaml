@@ -5,6 +5,7 @@ metadata:
   namespace: openebs
 spec:
   schedule: "0 2 * * *" # Daily at 2am
+  concurrencyPolicy: Forbid
   jobTemplate:
     spec:
       template:
@@ -13,13 +14,30 @@ spec:
             app: openebs-zfs-cleanup-cronjob
         spec:
           serviceAccountName: openebs-zfs-cleanup-controller
+          securityContext:
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
           restartPolicy: OnFailure
           containers:
             - name: cronjob
               image: ghcr.io/blackdark/openebs-zfs-cleanup-controller:latest
               imagePullPolicy: IfNotPresent
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop:
+                    - ALL
               args:
                 - "--mode=cronjob"
               envFrom:
                 - configMapRef:
                     name: openebs-zfs-cleanup-config
+              resources:
+                requests:
+                  cpu: 10m
+                  memory: 32Mi
+                limits:
+                  cpu: 100m
+                  memory: 128Mi

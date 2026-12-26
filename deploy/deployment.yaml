@@ -14,13 +14,30 @@ spec:
         app: openebs-zfs-cleanup-controller
     spec:
       serviceAccountName: openebs-zfs-cleanup-controller
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: controller
           image: ghcr.io/blackdark/openebs-zfs-cleanup-controller:latest
           imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
           envFrom:
             - configMapRef:
                 name: openebs-zfs-cleanup-config
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 128Mi
           ports:
             - containerPort: 8080 # metrics
             - containerPort: 8081 # health probes
